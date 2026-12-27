@@ -1,0 +1,74 @@
+# CheckMate reverse engineering workspace
+
+DEX files of `com.splendapps.checkmate` (CheckMate chess app) plus two
+deliverables:
+
+1. `dex patch` — smali patch that adds a per-move "FEN" button (merged in PR #1).
+2. `xposed/` — Xposed/LSPosed module `dev.kagonn.copyfen` (no APK re-signing of
+   the game required). Current features: per-move Copy FEN chip, Stockfish 11
+   best-move arrow on the board, settings dialog.
+
+## App internals (verified against classes*.dex)
+
+- Board view: `com.splendapps.checkmate.widget.chessboard.ChessBoardView`
+  (extends `GridLayout`, not obfuscated).
+  - Square index is `rank * 8 + file` with `a1 == 0`, `h8 == 63`.
+  - `getFlip()Z` (private) and `H(Lky3;)Lky3;` map a logical square to the
+    displayed one: `63 - index` when the board is flipped (180° rotation).
+  - `o:[Lue3;` holds 64 square cells; `ue3.c` is the `g90` square view
+    (exists for every square, also empty ones).
+  - `o(Canvas, g90 from, g90 to, int color, float strokeFrac, float headFrac)`
+    draws an arrow between two square views. The app uses (0.10, 0.35) for
+    lesson arrows and (0.05, 0.22) for thinner arrows.
+  - `setLessonArrows(List<m90>)` stores arrows drawn in `dispatchDraw`;
+    `m90(ky3 from, ky3 to, int color)`.
+  - `dispatchDraw(Canvas)` is public final — hook it to draw on top of the board.
+- FEN of the current position: `activity.o0()` (returns `t00`) then
+  `t00.h()` — full 6-field FEN.
+- Move list adapter: `o02.e(Lo94; I)V`; holder field `u` -> binding `n` is the
+  row `LinearLayout`; `o02.c(I)I` is the view type (0 = move row).
+- FEN history for a move row: `pz1.j` (ArrayList) + `pz1.j(I)String`;
+  position index comes from `o02.b(I)J` / `q02.b`.
+- Activity hierarchy: `vw extends uw`; `uw` holds the board (`R`) and `o0()`.
+  `GameComputerActivity`, `GameGuestActivity`, `GameOnlineActivity`,
+  `GameAnalysisActivity`, `MainActivity`, `PuzzlesActivity`,
+  `TutorialActivity` all extend `vw`.
+  Only the three game activities get the best-move arrow: analysis/tutorial
+  set their own lesson arrows and puzzles would be spoiled.
+
+## Building the module
+
+`xposed/build.sh` (no Gradle): `javac` + D8 (with `xposed/stubs` only on the
+classpath) + `aapt`/`aapt add` + `zipalign` + `apksigner` (v1+v2). Native
+engine binaries live in `xposed/jniLibs/<abi>/libstockfish.so` and are added
+to the APK as `lib/<abi>/libstockfish.so`.
+
+At runtime the module execs the binary from the module package's
+`ApplicationInfo.nativeLibraryDir` (extracted by the installer because
+`android:extractNativeLibs="true"`), with a fallback that extracts
+`lib/<abi>/libstockfish.so` from the module APK into the host app's code cache.
+
+## Building Stockfish 11 for Android
+
+Source: `official-stockfish/Stockfish` tag `sf_11` (no arm64 target; use
+`ARCH=general-64`). Toolchain: NDK r25c. Required tweaks:
+
+- `EXTRACXXFLAGS="-fno-emulated-tls"`, `EXTRALDFLAGS="-static -fno-emulated-tls"`.
+  Emulated TLS leaves `PT_TLS` alignment at 8 and Bionic aborts the static
+  binary ("executable's TLS segment is underaligned").
+- Disable `-flto` (it drops the TLS padding symbol again).
+- Add `tls_align.cpp`: `__thread char sf_tls_pad[64] __attribute__((aligned(64), used));`
+  to force `PT_TLS` alignment to 64, and add `tls_align.o` to `OBJS`.
+- Build arm64: `ARCH=general-64 COMP=clang OS=Android COMPCXX=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang++`
+- Build armv7: `ARCH=armv7 ... COMPCXX=$NDK/.../armv7a-linux-androideabi21-clang++`
+- Strip with `llvm-strip --strip-all` (1.5 MB arm64, 1.0 MB armv7).
+
+Verify the result on x86 with `qemu-aarch64-static` / `qemu-arm-static`:
+`(printf 'position startpos moves e2e4\ngo depth 8\n'; sleep 15; printf 'quit\n') | qemu-aarch64-static libstockfish.so`
+must print a sensible `bestmove` (send `quit` only after the search finishes).
+
+## Environment notes
+
+The sandbox is reset between sessions: reinstall `openjdk-21-jdk-headless`,
+`android-sdk`, `android-sdk-build-tools`, `qemu-user-static`, `binutils`,
+`file` and `pip install androguard` before building.

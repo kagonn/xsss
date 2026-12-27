@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -22,8 +23,9 @@ import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 /**
- * Adds a "FEN" chip to every move row of the CheckMate move history.
- * Tapping it copies the FEN of the position after that move.
+ * Adds a "FEN" chip to every move row of the CheckMate move history (tap to
+ * copy the position FEN, long press for settings) and draws the best move of
+ * the current position as an arrow, computed by the bundled Stockfish 11.
  */
 public final class CopyFenModule implements IXposedHookLoadPackage {
 
@@ -52,9 +54,27 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
                             }
                         }
                     });
-            XposedBridge.log("CopyFen: hook installed");
+            XposedBridge.log("CopyFen: move list hook installed");
         } catch (Throwable t) {
-            XposedBridge.log("CopyFen: hook not installed: " + t);
+            XposedBridge.log("CopyFen: move list hook not installed: " + t);
+        }
+        try {
+            XposedHelpers.findAndHookMethod(
+                    "com.splendapps.checkmate.widget.chessboard.ChessBoardView",
+                    lp.classLoader, "dispatchDraw", Canvas.class, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                BestMoveArrows.onBoardDrawn((View) param.thisObject,
+                                        (Canvas) param.args[0]);
+                            } catch (Throwable t) {
+                                XposedBridge.log(t);
+                            }
+                        }
+                    });
+            XposedBridge.log("CopyFen: board hook installed");
+        } catch (Throwable t) {
+            XposedBridge.log("CopyFen: board hook not installed: " + t);
         }
     }
 
@@ -93,9 +113,17 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
                     copyFen(source, adapterPosition, v);
                 }
             });
+            chip.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    Settings.showDialog(v.getContext());
+                    return true;
+                }
+            });
         } else {
             chip.setVisibility(View.GONE);
             chip.setOnClickListener(null);
+            chip.setOnLongClickListener(null);
         }
     }
 

@@ -39,8 +39,15 @@ echo "==> package"
 rm -f "$BUILD/unsigned.apk"
 aapt package -f -M "$HERE/AndroidManifest.xml" -I "$ANDROID_JAR" \
     -A "$HERE/assets" -F "$BUILD/unsigned.apk"
-cp "$BUILD/dex/classes.dex" "$BUILD/classes.dex"
-( cd "$BUILD" && aapt add unsigned.apk classes.dex >/dev/null )
+rm -rf "$BUILD/apk"
+mkdir -p "$BUILD/apk"
+cp "$BUILD/dex/classes.dex" "$BUILD/apk/classes.dex"
+for abi in arm64-v8a armeabi-v7a; do
+    mkdir -p "$BUILD/apk/lib/$abi"
+    cp "$HERE/jniLibs/$abi/libstockfish.so" "$BUILD/apk/lib/$abi/libstockfish.so"
+done
+( cd "$BUILD/apk" && aapt add ../unsigned.apk classes.dex \
+    lib/arm64-v8a/libstockfish.so lib/armeabi-v7a/libstockfish.so >/dev/null )
 
 echo "==> align and sign"
 zipalign -f 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"

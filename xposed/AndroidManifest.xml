@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.kagonn.copyfen"
-    android:versionCode="1"
-    android:versionName="1.0">
+    android:versionCode="2"
+    android:versionName="1.1">
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="28" />
 
     <application
         android:label="Copy FEN for CheckMate"
+        android:extractNativeLibs="true"
         android:hasCode="true">
 
         <meta-data
@@ -15,7 +16,7 @@
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="Adds a FEN button on every move in the CheckMate move list; tap it to copy the position FEN." />
+            android:value="Adds a FEN button on every move (tap to copy) and draws the Stockfish 11 best move as an arrow on the board. Long press the FEN button for settings." />
         <meta-data
             android:name="xposedminversion"
             android:value="82" />
