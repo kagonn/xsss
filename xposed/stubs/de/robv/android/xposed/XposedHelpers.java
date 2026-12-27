@@ -20,6 +20,10 @@ public final class XposedHelpers {
         return null;
     }
 
+    public static Object getStaticObjectField(Class<?> clazz, String fieldName) {
+        return null;
+    }
+
     public static Object getObjectField(Object obj, String fieldName) {
         return null;
     }

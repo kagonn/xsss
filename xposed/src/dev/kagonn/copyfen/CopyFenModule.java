@@ -31,6 +31,7 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
 
     private static final String PKG = "com.splendapps.checkmate";
     private static final int CHIP_ID = 0x00F3F3F3;
+    private static final int AUTO_ID = 0x00F3F3F4;
     private static final int STR_COPIED = 0x7f130146;
 
     @Override
@@ -121,6 +122,14 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
             row.addView(chip, chip.getLayoutParams());
         }
 
+        TextView autoChip = row.findViewById(AUTO_ID);
+        if (autoChip == null) {
+            autoChip = createChip(row.getContext());
+            autoChip.setId(AUTO_ID);
+            autoChip.setContentDescription("Toggle auto play best move");
+            row.addView(autoChip, autoChip.getLayoutParams());
+        }
+
         int viewType;
         try {
             viewType = (Integer) XposedHelpers.callMethod(adapter, "c", position);
@@ -145,11 +154,36 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
                     return true;
                 }
             });
+
+            autoChip.setVisibility(View.VISIBLE);
+            updateAutoChip(autoChip);
+            autoChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Context context = v.getContext();
+                    Settings.setAutoPlay(context, !Settings.autoPlay(context));
+                    BestMoveArrows.onSettingsChanged(context);
+                    updateAutoChip((TextView) v);
+                }
+            });
         } else {
             chip.setVisibility(View.GONE);
             chip.setOnClickListener(null);
             chip.setOnLongClickListener(null);
+            autoChip.setVisibility(View.GONE);
+            autoChip.setOnClickListener(null);
         }
+    }
+
+    private static void updateAutoChip(TextView chip) {
+        boolean on = Settings.autoPlay(chip.getContext());
+        chip.setText(on ? "AUTO ON" : "AUTO");
+        chip.setTextColor(on ? 0xFF00C853 : 0xFF9E9E9E);
+        float density = chip.getContext().getResources().getDisplayMetrics().density;
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(on ? 0x3300C853 : 0x33808080);
+        background.setCornerRadius(4f * density);
+        chip.setBackground(background);
     }
 
     private static TextView createChip(Context context) {

@@ -33,6 +33,12 @@ deliverables:
 - Engine settings: depth (0 = use `go movetime`, >0 = `go depth`), threads and
   hash. A running search is aborted by position key when the board changes, and
   the settings dialog reports the depth the engine actually reached.
+- Auto play: the "AUTO" chip in each move row (or the settings checkbox) applies
+  the engine move through the board's own listener, `ChessBoardView.j` (`Lh90`)
+  method `f(ky3, ky3)`. That listener runs the app pipeline (`pz1.v`, animation,
+  history, computer reply), so no move encoding is duplicated. It only fires on
+  the player's turn: board field `h` (`gk5`, `a` = White, `b` = Black) against
+  `getWhiteTurn()`.
 - Move list adapter: `o02.e(Lo94; I)V`; holder field `u` -> binding `n` is the
   row `LinearLayout`; `o02.c(I)I` is the view type (0 = move row).
 - FEN history for a move row: `pz1.j` (ArrayList) + `pz1.j(I)String`;

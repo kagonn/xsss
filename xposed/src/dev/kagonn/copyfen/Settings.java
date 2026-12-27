@@ -21,6 +21,7 @@ final class Settings {
 
     private static final String PREFS = "copyfen_settings";
     private static final String KEY_ARROWS = "arrows";
+    private static final String KEY_AUTO = "auto_play";
     private static final String KEY_THINK_MS = "think_ms";
     private static final String KEY_DEPTH = "depth";
     private static final String KEY_THREADS = "threads";
@@ -39,6 +40,14 @@ final class Settings {
 
     static boolean arrowsEnabled(Context context) {
         return prefs(context).getBoolean(KEY_ARROWS, true);
+    }
+
+    static boolean autoPlay(Context context) {
+        return prefs(context).getBoolean(KEY_AUTO, false);
+    }
+
+    static void setAutoPlay(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_AUTO, value).apply();
     }
 
     static int thinkMs(Context context) {
@@ -79,6 +88,11 @@ final class Settings {
         enable.setText("Tampilkan panah langkah terbaik");
         enable.setChecked(prefs.getBoolean(KEY_ARROWS, true));
         box.addView(enable);
+
+        final CheckBox auto = new CheckBox(context);
+        auto.setText("Terapkan langkah terbaik otomatis");
+        auto.setChecked(autoPlay(context));
+        box.addView(auto);
 
         final TextView thinkLabel = new TextView(context);
         thinkLabel.setText("Waktu pikir: " + thinkMs(context) + " ms");
@@ -218,6 +232,7 @@ final class Settings {
                     public void onClick(DialogInterface dialog, int which) {
                         prefs.edit()
                                 .putBoolean(KEY_ARROWS, enable.isChecked())
+                                .putBoolean(KEY_AUTO, auto.isChecked())
                                 .putInt(KEY_THINK_MS, MIN_THINK_MS + think.getProgress() * 100)
                                 .putInt(KEY_DEPTH, depth.getProgress())
                                 .putInt(KEY_THREADS, threads.getProgress() + 1)

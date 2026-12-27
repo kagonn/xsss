@@ -57,6 +57,8 @@ final class BestMoveArrows {
     private static volatile long lastFenPoll;
     private static volatile long lastSettingsPoll;
     private static volatile boolean arrowsEnabled = true;
+    private static volatile boolean autoPlay;
+    private static volatile String lastAppliedKey;
     private static WeakReference<View> boardRef = new WeakReference<View>(null);
     private static WeakReference<Activity> activityRef = new WeakReference<Activity>(null);
     private static volatile String runningKey;
@@ -110,7 +112,7 @@ final class BestMoveArrows {
         }
         boardRef = new WeakReference<View>(board);
         activityRef = new WeakReference<Activity>(activity);
-        if (!Settings.arrowsEnabled(activity)) {
+        if (!Settings.arrowsEnabled(activity) && !Settings.autoPlay(activity)) {
             return;
         }
         setPosition(activity, fen);
@@ -133,8 +135,9 @@ final class BestMoveArrows {
         if (now - lastSettingsPoll >= SETTINGS_POLL_MS) {
             lastSettingsPoll = now;
             arrowsEnabled = Settings.arrowsEnabled(activity);
+            autoPlay = Settings.autoPlay(activity);
         }
-        if (!arrowsEnabled) {
+        if (!arrowsEnabled && !autoPlay) {
             return;
         }
 
@@ -146,7 +149,10 @@ final class BestMoveArrows {
         String move = bestMove;
         String key = bestKey;
         if (move != null && key != null && key.equals(currentKey)) {
-            draw(board, canvas, move);
+            if (arrowsEnabled) {
+                draw(board, canvas, move);
+            }
+            maybeAutoApply(activity, move);
         }
     }
 
@@ -174,6 +180,10 @@ final class BestMoveArrows {
             if (board != null) {
                 board.postInvalidate();
             }
+            Activity activity = activityRef.get();
+            if (activity != null) {
+                maybeAutoApply(activity, move);
+            }
         }
         return move;
     }
@@ -186,13 +196,87 @@ final class BestMoveArrows {
         }
         bestKey = null;
         bestMove = null;
+        lastAppliedKey = null;
         Activity activity = activityRef.get();
-        if (arrowsEnabled && activity != null && currentFen != null && currentKey != null) {
+        if ((arrowsEnabled || Settings.autoPlay(context))
+                && activity != null && currentFen != null && currentKey != null) {
             request(activity, currentKey, currentFen);
         }
         View board = boardRef.get();
         if (board != null) {
             board.postInvalidate();
+        }
+    }
+
+    private static void maybeAutoApply(Activity activity, String move) {
+        String key = currentKey;
+        if (move == null || key == null || key.equals(lastAppliedKey)) {
+            return;
+        }
+        if (!Settings.autoPlay(activity)) {
+            return;
+        }
+        final View board = boardRef.get();
+        if (board == null || !board.isAttachedToWindow() || !isUserTurn(board)) {
+            return;
+        }
+        lastAppliedKey = key;
+        final String uci = move;
+        board.post(new Runnable() {
+            @Override
+            public void run() {
+                applyMove(board, uci);
+            }
+        });
+    }
+
+    /** Plays the move through the board's own move listener, like a user drag. */
+    private static void applyMove(View board, String uci) {
+        try {
+            int from = squareIndex(uci, 0);
+            int to = squareIndex(uci, 2);
+            if (from < 0 || to < 0) {
+                return;
+            }
+            Object listener = XposedHelpers.getObjectField(board, "j");
+            if (listener == null) {
+                log("auto play: no move listener");
+                return;
+            }
+            Class<?> ky3 = XposedHelpers.findClass("ky3",
+                    board.getClass().getClassLoader());
+            java.lang.reflect.Constructor<?> ctor = ky3.getDeclaredConstructor(int.class);
+            ctor.setAccessible(true);
+            Object fromSquare = ctor.newInstance(from);
+            Object toSquare = ctor.newInstance(to);
+            Object result = XposedHelpers.callMethod(listener, "f", fromSquare, toSquare);
+            log("auto play " + uci + " -> " + result);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
+    /** True when the side to move belongs to the player (or both sides are local). */
+    private static boolean isUserTurn(View board) {
+        try {
+            Object userType = XposedHelpers.getObjectField(board, "h");
+            if (userType == null) {
+                return true;
+            }
+            Class<?> type = userType.getClass();
+            Object white = XposedHelpers.getStaticObjectField(type, "a");
+            Object black = XposedHelpers.getStaticObjectField(type, "b");
+            boolean whiteTurn = Boolean.TRUE.equals(
+                    XposedHelpers.callMethod(board, "getWhiteTurn"));
+            if (userType == white) {
+                return whiteTurn;
+            }
+            if (userType == black) {
+                return !whiteTurn;
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return true;
         }
     }
 
@@ -215,6 +299,10 @@ final class BestMoveArrows {
             if (cached != null) {
                 bestKey = key;
                 bestMove = cached;
+                Activity activity = activityRef.get();
+                if (activity != null) {
+                    maybeAutoApply(activity, cached);
+                }
                 return;
             }
             String running = runningKey;
@@ -276,6 +364,10 @@ final class BestMoveArrows {
                 View board = boardRef.get();
                 if (board != null) {
                     board.postInvalidate();
+                }
+                Activity activity = activityRef.get();
+                if (activity != null) {
+                    maybeAutoApply(activity, move);
                 }
             } catch (Throwable t) {
                 XposedBridge.log(t);
