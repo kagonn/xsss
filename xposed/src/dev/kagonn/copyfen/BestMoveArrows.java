@@ -2,6 +2,7 @@ package dev.kagonn.copyfen;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Canvas;
 import android.os.SystemClock;
 import android.view.View;
@@ -15,8 +16,11 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * Polls the position of the visible game, asks Stockfish for the best move and
- * draws it as an arrow on top of the board.
+ * Tracks the position shown on a game board, asks Stockfish for the best move
+ * and draws it as an arrow on top of the board.
+ *
+ * Positions come from two sources: the ChessBoardView.setFen hook (immediate)
+ * and a throttled poll of the game FEN while drawing (fallback).
  */
 final class BestMoveArrows {
 
@@ -24,15 +28,17 @@ final class BestMoveArrows {
             "com.splendapps.checkmate.activity.GameComputerActivity",
             "com.splendapps.checkmate.activity.GameGuestActivity",
             "com.splendapps.checkmate.activity.GameOnlineActivity",
+            "com.splendapps.checkmate.activity.GameAnalysisActivity",
     };
 
     private static final int ARROW_COLOR = 0xFF2196F3;
-    private static final long FEN_POLL_MS = 150;
+    private static final long FEN_POLL_MS = 250;
     private static final long SETTINGS_POLL_MS = 1000;
     private static final int CACHE_SIZE = 32;
+    private static final int LOG_LIMIT = 20;
 
     private static final Object LOCK = new Object();
-    private static final LinkedBlockingQueue<String> REQUESTS = new LinkedBlockingQueue<>();
+    private static final LinkedBlockingQueue<Request> REQUESTS = new LinkedBlockingQueue<>();
     private static final Map<String, String> CACHE =
             new LinkedHashMap<String, String>(16, 0.75f, true) {
                 @Override
@@ -42,34 +48,81 @@ final class BestMoveArrows {
             };
 
     private static volatile String currentFen;
-    private static volatile String bestFen;
+    private static volatile String currentKey;
+    private static volatile String bestKey;
     private static volatile String bestMove;
+    private static volatile String lastActivity = "-";
+    private static volatile boolean boardHookInstalled;
+    private static volatile boolean fenHookInstalled;
     private static volatile long lastFenPoll;
     private static volatile long lastSettingsPoll;
     private static volatile boolean arrowsEnabled = true;
     private static WeakReference<View> boardRef = new WeakReference<View>(null);
     private static Thread worker;
+    private static int logCount;
     private static boolean drawErrorLogged;
+
+    private static final class Request {
+        final String key;
+        final String fen;
+
+        Request(String key, String fen) {
+            this.key = key;
+            this.fen = fen;
+        }
+    }
 
     private BestMoveArrows() {
     }
 
-    static void onBoardDrawn(View board, Canvas canvas) {
-        Context context = board.getContext();
-        if (!(context instanceof Activity)) {
+    static void setHookStatus(boolean boardHook, boolean fenHook) {
+        boardHookInstalled = boardHook;
+        fenHookInstalled = fenHook;
+    }
+
+    static String diagnostics(Context context) {
+        String arrow = bestKey != null && bestKey.equals(currentKey) ? bestMove : null;
+        return "Hook papan: " + (boardHookInstalled ? "aktif" : "tidak")
+                + "\nHook setFen: " + (fenHookInstalled ? "aktif" : "tidak")
+                + "\nLayar: " + shortName(lastActivity)
+                + "\nFEN: " + (currentFen == null ? "-" : currentFen)
+                + "\nPanah: " + (arrow == null ? "-" : arrow)
+                + "\nEngine: " + StockfishEngine.get(context).status();
+    }
+
+    /** Called right after ChessBoardView.setFen(fen). */
+    static void onBoardFenChanged(View board, String fen) {
+        Activity activity = findActivity(board.getContext());
+        if (activity == null) {
             return;
         }
-        Activity activity = (Activity) context;
+        lastActivity = activity.getClass().getName();
         if (!isGameActivity(activity)) {
             return;
         }
+        boardRef = new WeakReference<View>(board);
+        if (!Settings.arrowsEnabled(activity)) {
+            return;
+        }
+        setPosition(activity, fen);
+    }
 
+    /** Called after ChessBoardView.dispatchDraw(canvas). */
+    static void onBoardDrawn(View board, Canvas canvas) {
+        Activity activity = findActivity(board.getContext());
+        if (activity == null) {
+            return;
+        }
+        lastActivity = activity.getClass().getName();
+        if (!isGameActivity(activity)) {
+            return;
+        }
         boardRef = new WeakReference<View>(board);
 
         long now = SystemClock.uptimeMillis();
         if (now - lastSettingsPoll >= SETTINGS_POLL_MS) {
             lastSettingsPoll = now;
-            arrowsEnabled = Settings.arrowsEnabled(context);
+            arrowsEnabled = Settings.arrowsEnabled(activity);
         }
         if (!arrowsEnabled) {
             return;
@@ -77,18 +130,36 @@ final class BestMoveArrows {
 
         if (now - lastFenPoll >= FEN_POLL_MS) {
             lastFenPoll = now;
-            String fen = currentFenOf(activity);
-            if (fen != null && !fen.equals(currentFen)) {
-                currentFen = fen;
-                request(context, fen);
-            }
+            setPosition(activity, currentFenOf(activity));
         }
 
         String move = bestMove;
-        String fen = bestFen;
-        if (move != null && fen != null && fen.equals(currentFen)) {
+        String key = bestKey;
+        if (move != null && key != null && key.equals(currentKey)) {
             draw(board, canvas, move);
         }
+    }
+
+    /** Runs an analysis for the current position right away (blocking). */
+    static String analyzeNow(Context context) {
+        String fen = currentFen;
+        String key = currentKey;
+        if (fen == null || key == null) {
+            return null;
+        }
+        String move = StockfishEngine.get(context).analyze(fen, Settings.thinkMs(context));
+        if (move != null) {
+            synchronized (LOCK) {
+                CACHE.put(key, move);
+            }
+            bestKey = key;
+            bestMove = move;
+            View board = boardRef.get();
+            if (board != null) {
+                board.postInvalidate();
+            }
+        }
+        return move;
     }
 
     static void onSettingsChanged(Context context) {
@@ -100,39 +171,30 @@ final class BestMoveArrows {
         }
     }
 
-    private static boolean isGameActivity(Activity activity) {
-        String name = activity.getClass().getName();
-        for (String gameActivity : GAME_ACTIVITIES) {
-            if (gameActivity.equals(name)) {
-                return true;
-            }
+    private static void setPosition(Activity activity, String fen) {
+        if (fen == null || fen.length() < 8) {
+            return;
         }
-        return false;
+        String key = positionKey(fen);
+        if (key.equals(currentKey)) {
+            return;
+        }
+        currentFen = fen;
+        currentKey = key;
+        request(activity, key, fen);
     }
 
-    private static String currentFenOf(Activity activity) {
-        try {
-            Object game = XposedHelpers.callMethod(activity, "o0");
-            if (game == null) {
-                return null;
-            }
-            Object fen = XposedHelpers.callMethod(game, "h");
-            return fen instanceof String ? (String) fen : null;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static void request(Context context, String fen) {
+    private static void request(Context context, String key, String fen) {
         synchronized (LOCK) {
-            String cached = CACHE.get(fen);
+            String cached = CACHE.get(key);
             if (cached != null) {
-                bestFen = fen;
+                bestKey = key;
                 bestMove = cached;
                 return;
             }
             REQUESTS.clear();
-            REQUESTS.offer(fen);
+            REQUESTS.offer(new Request(key, fen));
+            log("queued " + key);
             if (worker == null || !worker.isAlive()) {
                 final Context appContext = context.getApplicationContext();
                 worker = new Thread(new Runnable() {
@@ -149,9 +211,9 @@ final class BestMoveArrows {
 
     private static void loop(Context appContext) {
         while (true) {
-            String fen;
+            Request request;
             try {
-                fen = REQUESTS.take();
+                request = REQUESTS.take();
             } catch (InterruptedException e) {
                 return;
             }
@@ -160,15 +222,17 @@ final class BestMoveArrows {
                     continue;
                 }
                 String move = StockfishEngine.get(appContext)
-                        .analyze(fen, Settings.thinkMs(appContext));
+                        .analyze(request.fen, Settings.thinkMs(appContext));
                 if (move == null) {
+                    log("no move for " + request.key);
                     continue;
                 }
                 synchronized (LOCK) {
-                    CACHE.put(fen, move);
+                    CACHE.put(request.key, move);
                 }
-                bestFen = fen;
+                bestKey = request.key;
                 bestMove = move;
+                log("bestmove " + move + " for " + request.key);
                 View board = boardRef.get();
                 if (board != null) {
                     board.postInvalidate();
@@ -211,6 +275,54 @@ final class BestMoveArrows {
         }
     }
 
+    static Activity findActivity(Context context) {
+        Context current = context;
+        while (current instanceof ContextWrapper) {
+            if (current instanceof Activity) {
+                return (Activity) current;
+            }
+            current = ((ContextWrapper) current).getBaseContext();
+        }
+        return null;
+    }
+
+    private static boolean isGameActivity(Activity activity) {
+        String name = activity.getClass().getName();
+        for (String gameActivity : GAME_ACTIVITIES) {
+            if (gameActivity.equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String currentFenOf(Activity activity) {
+        try {
+            Object game = XposedHelpers.callMethod(activity, "o0");
+            if (game == null) {
+                return null;
+            }
+            Object fen = XposedHelpers.callMethod(game, "h");
+            return fen instanceof String ? (String) fen : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** Board, side to move, castling and en passant: ignores move counters. */
+    private static String positionKey(String fen) {
+        String[] parts = fen.trim().split("\\s+");
+        if (parts.length >= 4) {
+            return parts[0] + " " + parts[1] + " " + parts[2] + " " + parts[3];
+        }
+        return fen.trim();
+    }
+
+    private static String shortName(String className) {
+        int dot = className.lastIndexOf('.');
+        return dot >= 0 ? className.substring(dot + 1) : className;
+    }
+
     private static int squareIndex(String uci, int offset) {
         char file = uci.charAt(offset);
         char rank = uci.charAt(offset + 1);
@@ -218,5 +330,13 @@ final class BestMoveArrows {
             return -1;
         }
         return (rank - '1') * 8 + (file - 'a');
+    }
+
+    private static void log(String message) {
+        if (logCount >= LOG_LIMIT) {
+            return;
+        }
+        logCount++;
+        XposedBridge.log("CopyFen: " + message);
     }
 }

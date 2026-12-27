@@ -54,6 +54,12 @@ final class StockfishEngine {
         return status;
     }
 
+    /** Starts the engine if needed and returns the resulting status (blocking). */
+    synchronized String test() {
+        ensureStarted();
+        return status;
+    }
+
     synchronized String analyze(String fen, int thinkMs) {
         if (!ensureStarted()) {
             return null;
@@ -125,11 +131,14 @@ final class StockfishEngine {
             return true;
         }
         close();
+        status = "memulai...";
         File binary = findBinary();
         if (binary == null) {
             status = "binary Stockfish tidak ditemukan";
             return false;
         }
+        XposedBridge.log("CopyFen: engine binary " + binary.getAbsolutePath()
+                + " executable=" + binary.canExecute());
         if (!binary.canExecute() && !binary.setExecutable(true)) {
             status = "binary tidak bisa dieksekusi";
             return false;
@@ -156,10 +165,11 @@ final class StockfishEngine {
             }
             ready = true;
             status = "siap";
+            XposedBridge.log("CopyFen: engine ready");
             return true;
         } catch (Throwable t) {
             XposedBridge.log(t);
-            status = "gagal dijalankan";
+            status = "gagal dijalankan: " + t;
             close();
             return false;
         }

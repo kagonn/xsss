@@ -4,8 +4,12 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -73,12 +77,65 @@ final class Settings {
         });
         box.addView(seek);
 
-        TextView status = new TextView(context);
+        final TextView status = new TextView(context);
         status.setText("Stockfish 11: " + StockfishEngine.get(context).status());
-        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         status.setPadding(0, padding, 0, 0);
-        box.addView(status, new LinearLayout.LayoutParams(
+        box.addView(status);
+
+        final Handler handler = new Handler(Looper.getMainLooper());
+        Button test = new Button(context);
+        test.setText("Tes engine Stockfish");
+        test.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                status.setText("Stockfish 11: memulai...");
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final String result = StockfishEngine.get(context).test();
+                        handler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                status.setText("Stockfish 11: " + result);
+                            }
+                        });
+                    }
+                }, "copyfen-sf-test").start();
+            }
+        });
+        box.addView(test);
+
+        final TextView diagnostics = new TextView(context);
+        diagnostics.setText(BestMoveArrows.diagnostics(context));
+        diagnostics.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        diagnostics.setPadding(0, dp(context, 12), 0, 0);
+        box.addView(diagnostics, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Button analyze = new Button(context);
+        analyze.setText("Analisa posisi sekarang");
+        analyze.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                status.setText("Stockfish 11: menganalisa...");
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final String move = BestMoveArrows.analyzeNow(context);
+                        handler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                status.setText(move == null
+                                        ? "Stockfish 11: gagal / FEN belum terbaca"
+                                        : "Stockfish 11: langkah terbaik " + move);
+                                diagnostics.setText(BestMoveArrows.diagnostics(context));
+                            }
+                        });
+                    }
+                }, "copyfen-sf-now").start();
+            }
+        });
+        box.addView(analyze);
 
         new AlertDialog.Builder(context)
                 .setTitle("Pengaturan panah")

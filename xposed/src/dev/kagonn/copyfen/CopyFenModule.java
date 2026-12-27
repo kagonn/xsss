@@ -58,6 +58,7 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             XposedBridge.log("CopyFen: move list hook not installed: " + t);
         }
+        boolean boardHook = false;
         try {
             XposedHelpers.findAndHookMethod(
                     "com.splendapps.checkmate.widget.chessboard.ChessBoardView",
@@ -72,10 +73,34 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
                             }
                         }
                     });
+            boardHook = true;
             XposedBridge.log("CopyFen: board hook installed");
         } catch (Throwable t) {
             XposedBridge.log("CopyFen: board hook not installed: " + t);
         }
+
+        boolean fenHook = false;
+        try {
+            XposedHelpers.findAndHookMethod(
+                    "com.splendapps.checkmate.widget.chessboard.ChessBoardView",
+                    lp.classLoader, "setFen", String.class, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                BestMoveArrows.onBoardFenChanged((View) param.thisObject,
+                                        (String) param.args[0]);
+                            } catch (Throwable t) {
+                                XposedBridge.log(t);
+                            }
+                        }
+                    });
+            fenHook = true;
+            XposedBridge.log("CopyFen: setFen hook installed");
+        } catch (Throwable t) {
+            XposedBridge.log("CopyFen: setFen hook not installed: " + t);
+        }
+
+        BestMoveArrows.setHookStatus(boardHook, fenHook);
     }
 
     private static void bindChip(Object adapter, Object holder, int position) {
