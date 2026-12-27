@@ -30,6 +30,9 @@ deliverables:
   - `dispatchDraw(Canvas)` is public final — hook it to draw on top of the board.
 - FEN of the current position: `activity.o0()` (returns `t00`) then
   `t00.h()` — full 6-field FEN.
+- Engine settings: depth (0 = use `go movetime`, >0 = `go depth`), threads and
+  hash. A running search is aborted by position key when the board changes, and
+  the settings dialog reports the depth the engine actually reached.
 - Move list adapter: `o02.e(Lo94; I)V`; holder field `u` -> binding `n` is the
   row `LinearLayout`; `o02.c(I)I` is the view type (0 = move row).
 - FEN history for a move row: `pz1.j` (ArrayList) + `pz1.j(I)String`;

@@ -106,9 +106,16 @@ final class Settings {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 depthLabel.setText(depthLabel(progress));
+                boolean auto = progress == 0;
+                think.setEnabled(auto);
+                thinkLabel.setAlpha(auto ? 1f : 0.4f);
             }
         });
         box.addView(depth);
+
+        boolean autoDepth = depth(context) == 0;
+        think.setEnabled(autoDepth);
+        thinkLabel.setAlpha(autoDepth ? 1f : 0.4f);
 
         final TextView threadsLabel = new TextView(context);
         threadsLabel.setText("Thread: " + threads(context));

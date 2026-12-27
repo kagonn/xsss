@@ -48,6 +48,9 @@ final class StockfishEngine {
     private volatile String status = "belum dijalankan";
     private int appliedThreads = -1;
     private int appliedHashMb = -1;
+    private volatile int lastDepth;
+    private volatile long lastNodes;
+    private volatile String abortKey;
 
     private StockfishEngine() {
     }
@@ -56,19 +59,38 @@ final class StockfishEngine {
         return status;
     }
 
+    /** Describes the last finished search, e.g. "depth 14, 182345 nodes". */
+    String lastInfo() {
+        if (lastDepth <= 0) {
+            return "-";
+        }
+        return "depth " + lastDepth + ", " + lastNodes + " nodes";
+    }
+
+    /** Asks the search for {@code key} to stop; used when the position changes. */
+    void abortSearch(String key) {
+        abortKey = key;
+    }
+
     /** Starts the engine if needed and returns the resulting status (blocking). */
     synchronized String test() {
         ensureStarted();
         return status;
     }
 
-    synchronized String analyze(String fen, int thinkMs, int depth, int threads, int hashMb) {
+    synchronized String analyze(String fen, String key, int thinkMs, int depth,
+                                int threads, int hashMb) {
         if (!ensureStarted()) {
             return null;
         }
         try {
             applyOptions(threads, hashMb);
             lines.clear();
+            lastDepth = 0;
+            lastNodes = 0;
+            if (key != null && key.equals(abortKey)) {
+                abortKey = null;
+            }
             send("position fen " + fen);
             if (depth > 0) {
                 send("go depth " + depth);
@@ -83,10 +105,18 @@ final class StockfishEngine {
                     send("stop");
                     return readBestMove(2000);
                 }
-                String line = lines.poll(left, TimeUnit.MILLISECONDS);
-                if (line == null) {
+                if (key != null && key.equals(abortKey)) {
+                    abortKey = null;
                     send("stop");
                     return readBestMove(2000);
+                }
+                String line = lines.poll(Math.min(left, 200L), TimeUnit.MILLISECONDS);
+                if (line == null) {
+                    continue;
+                }
+                if (line.startsWith("info depth ")) {
+                    parseInfo(line);
+                    continue;
                 }
                 if (EOF.equals(line)) {
                     status = "engine berhenti";
@@ -101,6 +131,23 @@ final class StockfishEngine {
             XposedBridge.log(t);
             close();
             return null;
+        }
+    }
+
+    private void parseInfo(String line) {
+        String[] parts = line.trim().split("\\s+");
+        for (int i = 0; i + 1 < parts.length; i++) {
+            try {
+                if ("depth".equals(parts[i])) {
+                    int depth = Integer.parseInt(parts[i + 1]);
+                    if (depth > lastDepth) {
+                        lastDepth = depth;
+                    }
+                } else if ("nodes".equals(parts[i])) {
+                    lastNodes = Long.parseLong(parts[i + 1]);
+                }
+            } catch (NumberFormatException ignored) {
+            }
         }
     }
 
@@ -263,6 +310,7 @@ final class StockfishEngine {
         stdin = null;
         appliedThreads = -1;
         appliedHashMb = -1;
+        abortKey = null;
         lines.clear();
     }
 

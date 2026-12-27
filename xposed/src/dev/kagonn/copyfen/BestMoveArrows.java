@@ -58,6 +58,8 @@ final class BestMoveArrows {
     private static volatile long lastSettingsPoll;
     private static volatile boolean arrowsEnabled = true;
     private static WeakReference<View> boardRef = new WeakReference<View>(null);
+    private static WeakReference<Activity> activityRef = new WeakReference<Activity>(null);
+    private static volatile String runningKey;
     private static Thread worker;
     private static int logCount;
     private static boolean drawErrorLogged;
@@ -92,6 +94,7 @@ final class BestMoveArrows {
                         : Settings.thinkMs(context) + " ms")
                 + ", " + Settings.threads(context) + " thread, "
                 + Settings.hashMb(context) + " MB"
+                + "\nAnalisa: " + StockfishEngine.get(context).lastInfo()
                 + "\nEngine: " + StockfishEngine.get(context).status();
     }
 
@@ -106,6 +109,7 @@ final class BestMoveArrows {
             return;
         }
         boardRef = new WeakReference<View>(board);
+        activityRef = new WeakReference<Activity>(activity);
         if (!Settings.arrowsEnabled(activity)) {
             return;
         }
@@ -123,6 +127,7 @@ final class BestMoveArrows {
             return;
         }
         boardRef = new WeakReference<View>(board);
+        activityRef = new WeakReference<Activity>(activity);
 
         long now = SystemClock.uptimeMillis();
         if (now - lastSettingsPoll >= SETTINGS_POLL_MS) {
@@ -154,6 +159,7 @@ final class BestMoveArrows {
         }
         String move = StockfishEngine.get(context).analyze(
                 fen,
+                key,
                 Settings.thinkMs(context),
                 Settings.depth(context),
                 Settings.threads(context),
@@ -175,6 +181,15 @@ final class BestMoveArrows {
     static void onSettingsChanged(Context context) {
         arrowsEnabled = Settings.arrowsEnabled(context);
         lastSettingsPoll = 0;
+        synchronized (LOCK) {
+            CACHE.clear();
+        }
+        bestKey = null;
+        bestMove = null;
+        Activity activity = activityRef.get();
+        if (arrowsEnabled && activity != null && currentFen != null && currentKey != null) {
+            request(activity, currentKey, currentFen);
+        }
         View board = boardRef.get();
         if (board != null) {
             board.postInvalidate();
@@ -201,6 +216,10 @@ final class BestMoveArrows {
                 bestKey = key;
                 bestMove = cached;
                 return;
+            }
+            String running = runningKey;
+            if (running != null && !running.equals(key)) {
+                StockfishEngine.get(context).abortSearch(running);
             }
             REQUESTS.clear();
             REQUESTS.offer(new Request(key, fen));
@@ -231,18 +250,25 @@ final class BestMoveArrows {
                 if (!Settings.arrowsEnabled(appContext)) {
                     continue;
                 }
+                runningKey = request.key;
                 String move = StockfishEngine.get(appContext).analyze(
                         request.fen,
+                        request.key,
                         Settings.thinkMs(appContext),
                         Settings.depth(appContext),
                         Settings.threads(appContext),
                         Settings.hashMb(appContext));
+                runningKey = null;
                 if (move == null) {
                     log("no move for " + request.key);
                     continue;
                 }
                 synchronized (LOCK) {
                     CACHE.put(request.key, move);
+                }
+                if (!request.key.equals(currentKey)) {
+                    log("stale result " + move + " for " + request.key);
+                    continue;
                 }
                 bestKey = request.key;
                 bestMove = move;
