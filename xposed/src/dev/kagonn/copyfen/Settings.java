@@ -22,6 +22,7 @@ final class Settings {
     private static final String PREFS = "copyfen_settings";
     private static final String KEY_ARROWS = "arrows";
     private static final String KEY_AUTO = "auto_play";
+    private static final String KEY_MIN_MOVE_MS = "min_move_ms";
     private static final String KEY_THINK_MS = "think_ms";
     private static final String KEY_DEPTH = "depth";
     private static final String KEY_THREADS = "threads";
@@ -33,6 +34,9 @@ final class Settings {
     private static final int MAX_DEPTH = 24;
     private static final int MAX_THREADS = 8;
     private static final int HASH_STEP_MB = 8;
+    private static final int DEFAULT_MIN_MOVE_MS = 1000;
+    private static final int MAX_MIN_MOVE_MS = 5000;
+    private static final int MIN_MOVE_STEP_MS = 250;
     private static final int MAX_HASH_MB = 256;
 
     private Settings() {
@@ -48,6 +52,12 @@ final class Settings {
 
     static void setAutoPlay(Context context, boolean value) {
         prefs(context).edit().putBoolean(KEY_AUTO, value).apply();
+    }
+
+    /** Minimum time between a new position and the automatic move, 0 = off. */
+    static int minMoveMs(Context context) {
+        return clamp(prefs(context).getInt(KEY_MIN_MOVE_MS, DEFAULT_MIN_MOVE_MS),
+                0, MAX_MIN_MOVE_MS);
     }
 
     static int thinkMs(Context context) {
@@ -93,6 +103,21 @@ final class Settings {
         auto.setText("Terapkan langkah terbaik otomatis");
         auto.setChecked(autoPlay(context));
         box.addView(auto);
+
+        final TextView minMoveLabel = new TextView(context);
+        minMoveLabel.setText(minMoveText(minMoveMs(context)));
+        box.addView(minMoveLabel);
+
+        final SeekBar minMove = new SeekBar(context);
+        minMove.setMax(MAX_MIN_MOVE_MS / MIN_MOVE_STEP_MS);
+        minMove.setProgress(minMoveMs(context) / MIN_MOVE_STEP_MS);
+        minMove.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                minMoveLabel.setText(minMoveText(progress * MIN_MOVE_STEP_MS));
+            }
+        });
+        box.addView(minMove);
 
         final TextView thinkLabel = new TextView(context);
         thinkLabel.setText("Waktu pikir: " + thinkMs(context) + " ms");
@@ -233,6 +258,8 @@ final class Settings {
                         prefs.edit()
                                 .putBoolean(KEY_ARROWS, enable.isChecked())
                                 .putBoolean(KEY_AUTO, auto.isChecked())
+                                .putInt(KEY_MIN_MOVE_MS,
+                                        minMove.getProgress() * MIN_MOVE_STEP_MS)
                                 .putInt(KEY_THINK_MS, MIN_THINK_MS + think.getProgress() * 100)
                                 .putInt(KEY_DEPTH, depth.getProgress())
                                 .putInt(KEY_THREADS, threads.getProgress() + 1)
@@ -243,6 +270,12 @@ final class Settings {
                 })
                 .setNegativeButton("Batal", null)
                 .show();
+    }
+
+    private static String minMoveText(int value) {
+        return value <= 0
+                ? "Jeda minimal jalan: langsung"
+                : "Jeda minimal jalan: " + value + " ms";
     }
 
     private static String depthLabel(int depth) {

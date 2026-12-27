@@ -59,6 +59,8 @@ final class BestMoveArrows {
     private static volatile boolean arrowsEnabled = true;
     private static volatile boolean autoPlay;
     private static volatile String lastAppliedKey;
+    private static volatile String scheduledKey;
+    private static volatile long positionSetAt;
     private static volatile java.util.Map<String, Integer> squareTable;
     private static volatile int[] cellMap;
     private static volatile String cellMapKey;
@@ -104,6 +106,7 @@ final class BestMoveArrows {
                 + "\nAuto: " + (Settings.autoPlay(context) ? "aktif" : "nonaktif")
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName
+                + "\nJeda jalan: " + Settings.minMoveMs(context) + " ms"
                 + "\nAnalisa: " + StockfishEngine.get(context).lastInfo()
                 + "\nEngine: " + StockfishEngine.get(context).status();
     }
@@ -231,14 +234,37 @@ final class BestMoveArrows {
         if (board == null || !board.isAttachedToWindow() || !isUserTurn(board)) {
             return;
         }
-        lastAppliedKey = key;
+        if (key.equals(scheduledKey)) {
+            return;
+        }
         final String uci = move;
-        board.post(new Runnable() {
+        long wait = Settings.minMoveMs(activity)
+                - (SystemClock.uptimeMillis() - positionSetAt);
+        if (wait <= 0) {
+            lastAppliedKey = key;
+            board.post(new Runnable() {
+                @Override
+                public void run() {
+                    applyMove(board, uci);
+                }
+            });
+            return;
+        }
+        scheduledKey = key;
+        log("auto play in " + wait + " ms: " + uci);
+        board.postDelayed(new Runnable() {
             @Override
             public void run() {
+                if (!key.equals(currentKey) || key.equals(lastAppliedKey)) {
+                    return;
+                }
+                if (!Settings.autoPlay(board.getContext())) {
+                    return;
+                }
+                lastAppliedKey = key;
                 applyMove(board, uci);
             }
-        });
+        }, wait);
     }
 
     /**
@@ -341,6 +367,8 @@ final class BestMoveArrows {
         }
         currentFen = fen;
         currentKey = key;
+        positionSetAt = SystemClock.uptimeMillis();
+        scheduledKey = null;
         request(activity, key, fen);
     }
 
