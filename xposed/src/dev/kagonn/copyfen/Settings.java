@@ -12,6 +12,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -21,9 +22,17 @@ final class Settings {
     private static final String PREFS = "copyfen_settings";
     private static final String KEY_ARROWS = "arrows";
     private static final String KEY_THINK_MS = "think_ms";
+    private static final String KEY_DEPTH = "depth";
+    private static final String KEY_THREADS = "threads";
+    private static final String KEY_HASH_MB = "hash_mb";
+
     private static final int DEFAULT_THINK_MS = 600;
     private static final int MIN_THINK_MS = 100;
     private static final int MAX_THINK_MS = 2000;
+    private static final int MAX_DEPTH = 24;
+    private static final int MAX_THREADS = 8;
+    private static final int HASH_STEP_MB = 8;
+    private static final int MAX_HASH_MB = 256;
 
     private Settings() {
     }
@@ -33,8 +42,25 @@ final class Settings {
     }
 
     static int thinkMs(Context context) {
-        int value = prefs(context).getInt(KEY_THINK_MS, DEFAULT_THINK_MS);
-        return Math.max(MIN_THINK_MS, Math.min(MAX_THINK_MS, value));
+        return clamp(prefs(context).getInt(KEY_THINK_MS, DEFAULT_THINK_MS),
+                MIN_THINK_MS, MAX_THINK_MS);
+    }
+
+    /** 0 means "use the thinking time" instead of a fixed depth. */
+    static int depth(Context context) {
+        return clamp(prefs(context).getInt(KEY_DEPTH, 0), 0, MAX_DEPTH);
+    }
+
+    static int threads(Context context) {
+        return clamp(prefs(context).getInt(KEY_THREADS, 1), 1, MAX_THREADS);
+    }
+
+    static int hashMb(Context context) {
+        return clamp(prefs(context).getInt(KEY_HASH_MB, 16), HASH_STEP_MB, MAX_HASH_MB);
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     private static SharedPreferences prefs(Context context) {
@@ -54,28 +80,65 @@ final class Settings {
         enable.setChecked(prefs.getBoolean(KEY_ARROWS, true));
         box.addView(enable);
 
-        final TextView label = new TextView(context);
-        label.setText("Waktu pikir: " + prefs.getInt(KEY_THINK_MS, DEFAULT_THINK_MS) + " ms");
-        box.addView(label);
+        final TextView thinkLabel = new TextView(context);
+        thinkLabel.setText("Waktu pikir: " + thinkMs(context) + " ms");
+        box.addView(thinkLabel);
 
-        final SeekBar seek = new SeekBar(context);
-        seek.setMax((MAX_THINK_MS - MIN_THINK_MS) / 100);
-        seek.setProgress((thinkMs(context) - MIN_THINK_MS) / 100);
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        final SeekBar think = new SeekBar(context);
+        think.setMax((MAX_THINK_MS - MIN_THINK_MS) / 100);
+        think.setProgress((thinkMs(context) - MIN_THINK_MS) / 100);
+        think.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                label.setText("Waktu pikir: " + (MIN_THINK_MS + progress * 100) + " ms");
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar bar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar bar) {
+                thinkLabel.setText("Waktu pikir: " + (MIN_THINK_MS + progress * 100) + " ms");
             }
         });
-        box.addView(seek);
+        box.addView(think);
+
+        final TextView depthLabel = new TextView(context);
+        depthLabel.setText(depthLabel(depth(context)));
+        box.addView(depthLabel);
+
+        final SeekBar depth = new SeekBar(context);
+        depth.setMax(MAX_DEPTH);
+        depth.setProgress(depth(context));
+        depth.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                depthLabel.setText(depthLabel(progress));
+            }
+        });
+        box.addView(depth);
+
+        final TextView threadsLabel = new TextView(context);
+        threadsLabel.setText("Thread: " + threads(context));
+        box.addView(threadsLabel);
+
+        final SeekBar threads = new SeekBar(context);
+        threads.setMax(MAX_THREADS - 1);
+        threads.setProgress(threads(context) - 1);
+        threads.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                threadsLabel.setText("Thread: " + (progress + 1));
+            }
+        });
+        box.addView(threads);
+
+        final TextView hashLabel = new TextView(context);
+        hashLabel.setText("Hash: " + hashMb(context) + " MB");
+        box.addView(hashLabel);
+
+        final SeekBar hash = new SeekBar(context);
+        hash.setMax(MAX_HASH_MB / HASH_STEP_MB - 1);
+        hash.setProgress(hashMb(context) / HASH_STEP_MB - 1);
+        hash.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                hashLabel.setText("Hash: " + ((progress + 1) * HASH_STEP_MB) + " MB");
+            }
+        });
+        box.addView(hash);
 
         final TextView status = new TextView(context);
         status.setText("Stockfish 11: " + StockfishEngine.get(context).status());
@@ -137,15 +200,21 @@ final class Settings {
         });
         box.addView(analyze);
 
+        ScrollView scroll = new ScrollView(context);
+        scroll.addView(box);
+
         new AlertDialog.Builder(context)
                 .setTitle("Pengaturan panah")
-                .setView(box)
+                .setView(scroll)
                 .setPositiveButton("Simpan", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         prefs.edit()
                                 .putBoolean(KEY_ARROWS, enable.isChecked())
-                                .putInt(KEY_THINK_MS, MIN_THINK_MS + seek.getProgress() * 100)
+                                .putInt(KEY_THINK_MS, MIN_THINK_MS + think.getProgress() * 100)
+                                .putInt(KEY_DEPTH, depth.getProgress())
+                                .putInt(KEY_THREADS, threads.getProgress() + 1)
+                                .putInt(KEY_HASH_MB, (hash.getProgress() + 1) * HASH_STEP_MB)
                                 .apply();
                         BestMoveArrows.onSettingsChanged(context);
                     }
@@ -154,7 +223,23 @@ final class Settings {
                 .show();
     }
 
+    private static String depthLabel(int depth) {
+        return depth == 0
+                ? "Kedalaman: otomatis (pakai waktu pikir)"
+                : "Kedalaman: " + depth + " ply";
+    }
+
     private static int dp(Context context, int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private abstract static class SimpleSeekListener implements SeekBar.OnSeekBarChangeListener {
+        @Override
+        public void onStartTrackingTouch(SeekBar bar) {
+        }
+
+        @Override
+        public void onStopTrackingTouch(SeekBar bar) {
+        }
     }
 }

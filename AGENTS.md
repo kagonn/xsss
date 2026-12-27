@@ -12,9 +12,14 @@ deliverables:
 
 - Board view: `com.splendapps.checkmate.widget.chessboard.ChessBoardView`
   (extends `GridLayout`, not obfuscated).
-  - Square index is `rank * 8 + file` with `a1 == 0`, `h8 == 63`.
-  - `getFlip()Z` (private) and `H(Lky3;)Lky3;` map a logical square to the
-    displayed one: `63 - index` when the board is flipped (180° rotation).
+  - Cells are laid out row-major from the top: `o[i]` sits at row `i/8`,
+    column `i%8` (`c(View,int)` uses `GridLayout.spec`).
+  - The board view numbers squares with **a8 = 0 … h1 = 63**, i.e.
+    `L = (8 - rank) * 8 + file`. This is NOT the usual a1 = 0 convention:
+    `setFen` parses with `(q-1-row)*p + file` and `H()` maps a logical square
+    to the displayed one as `getFlip() ? 63 - L : L`. `getFlip()` is true when
+    the board is rotated (Black at the bottom). Using a1 = 0 here draws the
+    arrow 180° off (a White move ends up on Black's squares).
   - `o:[Lue3;` holds 64 square cells; `ue3.c` is the `g90` square view
     (exists for every square, also empty ones).
   - `o(Canvas, g90 from, g90 to, int color, float strokeFrac, float headFrac)`

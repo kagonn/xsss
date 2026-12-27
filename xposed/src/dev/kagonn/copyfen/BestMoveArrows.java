@@ -87,6 +87,11 @@ final class BestMoveArrows {
                 + "\nLayar: " + shortName(lastActivity)
                 + "\nFEN: " + (currentFen == null ? "-" : currentFen)
                 + "\nPanah: " + (arrow == null ? "-" : arrow)
+                + "\nSetelan: " + (Settings.depth(context) > 0
+                        ? "depth " + Settings.depth(context)
+                        : Settings.thinkMs(context) + " ms")
+                + ", " + Settings.threads(context) + " thread, "
+                + Settings.hashMb(context) + " MB"
                 + "\nEngine: " + StockfishEngine.get(context).status();
     }
 
@@ -147,7 +152,12 @@ final class BestMoveArrows {
         if (fen == null || key == null) {
             return null;
         }
-        String move = StockfishEngine.get(context).analyze(fen, Settings.thinkMs(context));
+        String move = StockfishEngine.get(context).analyze(
+                fen,
+                Settings.thinkMs(context),
+                Settings.depth(context),
+                Settings.threads(context),
+                Settings.hashMb(context));
         if (move != null) {
             synchronized (LOCK) {
                 CACHE.put(key, move);
@@ -221,8 +231,12 @@ final class BestMoveArrows {
                 if (!Settings.arrowsEnabled(appContext)) {
                     continue;
                 }
-                String move = StockfishEngine.get(appContext)
-                        .analyze(request.fen, Settings.thinkMs(appContext));
+                String move = StockfishEngine.get(appContext).analyze(
+                        request.fen,
+                        Settings.thinkMs(appContext),
+                        Settings.depth(appContext),
+                        Settings.threads(appContext),
+                        Settings.hashMb(appContext));
                 if (move == null) {
                     log("no move for " + request.key);
                     continue;
@@ -323,13 +337,17 @@ final class BestMoveArrows {
         return dot >= 0 ? className.substring(dot + 1) : className;
     }
 
+    /**
+     * ChessBoardView numbers squares with a8 = 0 and h1 = 63 (see its setFen
+     * and H methods), not the usual a1 = 0.
+     */
     private static int squareIndex(String uci, int offset) {
         char file = uci.charAt(offset);
         char rank = uci.charAt(offset + 1);
         if (file < 'a' || file > 'h' || rank < '1' || rank > '8') {
             return -1;
         }
-        return (rank - '1') * 8 + (file - 'a');
+        return ('8' - rank) * 8 + (file - 'a');
     }
 
     private static void log(String message) {

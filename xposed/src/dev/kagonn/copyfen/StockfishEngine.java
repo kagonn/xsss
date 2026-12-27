@@ -46,6 +46,8 @@ final class StockfishEngine {
     private final LinkedBlockingQueue<String> lines = new LinkedBlockingQueue<>();
     private volatile boolean ready;
     private volatile String status = "belum dijalankan";
+    private int appliedThreads = -1;
+    private int appliedHashMb = -1;
 
     private StockfishEngine() {
     }
@@ -60,15 +62,21 @@ final class StockfishEngine {
         return status;
     }
 
-    synchronized String analyze(String fen, int thinkMs) {
+    synchronized String analyze(String fen, int thinkMs, int depth, int threads, int hashMb) {
         if (!ensureStarted()) {
             return null;
         }
         try {
+            applyOptions(threads, hashMb);
             lines.clear();
             send("position fen " + fen);
-            send("go movetime " + thinkMs);
-            long deadline = SystemClock.elapsedRealtime() + thinkMs + 10000L;
+            if (depth > 0) {
+                send("go depth " + depth);
+            } else {
+                send("go movetime " + thinkMs);
+            }
+            long budget = depth > 0 ? 60000L : thinkMs + 10000L;
+            long deadline = SystemClock.elapsedRealtime() + budget;
             while (true) {
                 long left = deadline - SystemClock.elapsedRealtime();
                 if (left <= 0) {
@@ -93,6 +101,24 @@ final class StockfishEngine {
             XposedBridge.log(t);
             close();
             return null;
+        }
+    }
+
+    private void applyOptions(int threads, int hashMb) {
+        boolean changed = false;
+        if (threads != appliedThreads) {
+            send("setoption name Threads value " + threads);
+            appliedThreads = threads;
+            changed = true;
+        }
+        if (hashMb != appliedHashMb) {
+            send("setoption name Hash value " + hashMb);
+            appliedHashMb = hashMb;
+            changed = true;
+        }
+        if (changed) {
+            send("isready");
+            waitFor("readyok", START_TIMEOUT_MS);
         }
     }
 
@@ -155,8 +181,6 @@ final class StockfishEngine {
                 close();
                 return false;
             }
-            send("setoption name Threads value 1");
-            send("setoption name Hash value 16");
             send("isready");
             if (!waitFor("readyok", START_TIMEOUT_MS)) {
                 status = "tidak siap";
@@ -237,6 +261,8 @@ final class StockfishEngine {
         }
         process = null;
         stdin = null;
+        appliedThreads = -1;
+        appliedHashMb = -1;
         lines.clear();
     }
 
