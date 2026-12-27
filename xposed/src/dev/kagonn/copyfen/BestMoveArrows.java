@@ -72,6 +72,7 @@ final class BestMoveArrows {
     private static volatile int puzzleRetries;
     private static volatile String lastAction = "-";
     private static volatile boolean heartbeatRunning;
+    private static volatile long heartbeats;
     private static volatile String puzzleScheduledKey;
     private static volatile String lastAppliedKey;
     private static volatile String scheduledKey;
@@ -122,6 +123,7 @@ final class BestMoveArrows {
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName
                 + "\nAksi: " + lastAction
+                + "\nDetak: " + heartbeats
                 + "\nJeda jalan: " + Settings.minMoveMs(context) + " ms"
                 + "\nAuto permainan baru: "
                 + (Settings.autoNewGame(context) ? "aktif" : "nonaktif")
@@ -400,7 +402,54 @@ final class BestMoveArrows {
         MAIN.postDelayed(HEARTBEAT, HEARTBEAT_MS);
     }
 
+    /** Called by the game-over hooks of the app, the most reliable signal. */
+    static void onGameOver(Activity activity) {
+        if (activity == null) {
+            return;
+        }
+        String name = activity.getClass().getName();
+        if (!name.endsWith("GameComputerActivity") && !name.endsWith("GameGuestActivity")
+                && !name.endsWith("GameOnlineActivity")) {
+            return;
+        }
+        if (!Settings.autoNewGame(activity)) {
+            return;
+        }
+        note("selesai (app)");
+        scheduleRestart(activity);
+    }
+
+    private static void scheduleRestart(final Activity activity) {
+        if (newGameScheduled || activity == restartedFor) {
+            return;
+        }
+        newGameScheduled = true;
+        restartedFor = activity;
+        long delay = Settings.newGameDelayMs(activity);
+        note("baru: mulai dalam " + delay + " ms");
+        Runnable restart = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    XposedHelpers.callMethod(activity, "u");
+                    note("permainan baru dijalankan");
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                    note("permainan baru gagal");
+                }
+                newGameScheduled = false;
+            }
+        };
+        View board = boardRef.get();
+        if (board != null) {
+            board.postDelayed(restart, delay);
+        } else {
+            MAIN.postDelayed(restart, delay);
+        }
+    }
+
     private static void tick(Activity activity, View board) {
+        heartbeats++;
         arrowsEnabled = Settings.arrowsEnabled(activity);
         autoPlay = Settings.autoPlay(activity);
         autoNewGame = Settings.autoNewGame(activity);
@@ -427,17 +476,30 @@ final class BestMoveArrows {
                 && !name.endsWith("GameOnlineActivity")) {
             return;
         }
+        Object engine;
+        try {
+            engine = XposedHelpers.callMethod(activity, "o0");
+        } catch (Throwable t) {
+            note("baru: o0 " + t.getClass().getSimpleName());
+            return;
+        }
+        if (engine == null) {
+            note("baru: engine kosong");
+            return;
+        }
         int state;
         try {
-            Object engine = XposedHelpers.callMethod(activity, "o0");
-            if (engine == null) {
-                note("baru: engine kosong");
-                return;
-            }
             state = (Integer) XposedHelpers.callMethod(engine, "v");
         } catch (Throwable t) {
-            note("baru: gagal baca status");
-            return;
+            note("baru: v " + t.getClass().getSimpleName());
+            try {
+                XposedHelpers.callMethod(engine, "b");
+                int legal = XposedHelpers.getIntField(engine, "c");
+                note("baru: legal=" + legal);
+                state = legal == 0 ? 99 : 0;
+            } catch (Throwable ignored) {
+                return;
+            }
         }
         note("status=" + state);
         if (state == 0) {
@@ -445,27 +507,7 @@ final class BestMoveArrows {
             restartedFor = null;
             return;
         }
-        if (newGameScheduled || activity == restartedFor) {
-            return;
-        }
-        newGameScheduled = true;
-        restartedFor = activity;
-        final Activity target = activity;
-        long delay = Settings.newGameDelayMs(activity);
-        log("game over (" + state + "), new game in " + delay + " ms");
-        board.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    XposedHelpers.callMethod(target, "u");
-                    note("permainan baru dijalankan");
-                } catch (Throwable t) {
-                    XposedBridge.log(t);
-                    note("permainan baru gagal");
-                }
-                newGameScheduled = false;
-            }
-        }, delay);
+        scheduleRestart(activity);
     }
 
     private static void maybeAutoPuzzle(Activity activity, View board) {

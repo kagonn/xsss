@@ -101,7 +101,63 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
             XposedBridge.log("CopyFen: setFen hook not installed: " + t);
         }
 
+        installGameOverHooks(lp.classLoader);
+
         BestMoveArrows.setHookStatus(boardHook, fenHook);
+    }
+
+    private static void installGameOverHooks(ClassLoader classLoader) {
+        String[] targets = {"e52", "fm1", "li0", "qf4", "yn"};
+        int installed = 0;
+        for (String target : targets) {
+            try {
+                Class<?> clazz = XposedHelpers.findClass(target, classLoader);
+                Class<?> state = XposedHelpers.findClass("lz1", classLoader);
+                XposedHelpers.findAndHookMethod(clazz, "x", state, new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        try {
+                            Activity activity = activityOf(param.thisObject);
+                            if (activity != null) {
+                                BestMoveArrows.onGameOver(activity);
+                            }
+                        } catch (Throwable t) {
+                            XposedBridge.log(t);
+                        }
+                    }
+                });
+                installed++;
+            } catch (Throwable t) {
+                XposedBridge.log("CopyFen: game over hook " + target + " skipped");
+            }
+        }
+        XposedBridge.log("CopyFen: game over hooks " + installed);
+    }
+
+    private static Activity activityOf(Object target) {
+        if (target instanceof Activity) {
+            return (Activity) target;
+        }
+        if (target == null) {
+            return null;
+        }
+        for (Class<?> type = target.getClass(); type != null && type != Object.class;
+             type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (field.getType().isPrimitive()) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(target);
+                    if (value instanceof Activity) {
+                        return (Activity) value;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return null;
     }
 
     private static void bindChip(Object adapter, Object holder, int position) {

@@ -41,6 +41,10 @@ deliverables:
   settings, polls the FEN and runs the auto features, so nothing depends on the
   board being redrawn. PuzzlesActivity has no `o0()`, so the FEN falls back to
   the `pz1` controller field of the activity.
+- Auto new game also hooks the app's own game-over callback, `kz1.x(lz1)`,
+  implemented by the merged classes `e52`, `fm1`, `li0`, `qf4` and `yn`; the
+  activity is either `thisObject` or a field of it. The engine poll
+  (`t00.v()`) stays as a fallback and degrades to the legal-move counter `c`.
 - Auto new game: `t00.v()` returns -1/1 (mate) or 99 (draw), 0 while playing.
   On a finished game the module waits `new_game_delay_ms` and calls the
   activity's `u()`, which restarts with the current mode (computer, guest and
