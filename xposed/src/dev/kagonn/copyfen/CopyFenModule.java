@@ -1,0 +1,244 @@
+package dev.kagonn.copyfen;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.lang.reflect.Field;
+import java.util.List;
+
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+/**
+ * Adds a "FEN" chip to every move row of the CheckMate move history.
+ * Tapping it copies the FEN of the position after that move.
+ */
+public final class CopyFenModule implements IXposedHookLoadPackage {
+
+    private static final String PKG = "com.splendapps.checkmate";
+    private static final int CHIP_ID = 0x00F3F3F3;
+    private static final int STR_COPIED = 0x7f130146;
+
+    @Override
+    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
+        if (lp == null || !PKG.equals(lp.packageName)) {
+            return;
+        }
+        try {
+            // o02 is the move list adapter, e(o94 holder, int position) binds a row.
+            XposedHelpers.findAndHookMethod("o02", lp.classLoader, "e", "o94", int.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (param.getThrowable() != null) {
+                                return;
+                            }
+                            try {
+                                bindChip(param.thisObject, param.args[0], (Integer) param.args[1]);
+                            } catch (Throwable t) {
+                                XposedBridge.log(t);
+                            }
+                        }
+                    });
+            XposedBridge.log("CopyFen: hook installed");
+        } catch (Throwable t) {
+            XposedBridge.log("CopyFen: hook not installed: " + t);
+        }
+    }
+
+    private static void bindChip(Object adapter, Object holder, int position) {
+        Object binding = XposedHelpers.getObjectField(holder, "u");
+        if (binding == null) {
+            return;
+        }
+        Object rowObject = XposedHelpers.getObjectField(binding, "n");
+        if (!(rowObject instanceof LinearLayout)) {
+            return;
+        }
+        LinearLayout row = (LinearLayout) rowObject;
+
+        TextView chip = row.findViewById(CHIP_ID);
+        if (chip == null) {
+            chip = createChip(row.getContext());
+            chip.setId(CHIP_ID);
+            row.addView(chip, chip.getLayoutParams());
+        }
+
+        int viewType;
+        try {
+            viewType = (Integer) XposedHelpers.callMethod(adapter, "c", position);
+        } catch (Throwable t) {
+            viewType = -1;
+        }
+
+        if (viewType == 0) {
+            final int adapterPosition = position;
+            final Object source = adapter;
+            chip.setVisibility(View.VISIBLE);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    copyFen(source, adapterPosition, v);
+                }
+            });
+        } else {
+            chip.setVisibility(View.GONE);
+            chip.setOnClickListener(null);
+        }
+    }
+
+    private static TextView createChip(Context context) {
+        TextView chip = new TextView(context);
+        chip.setText("FEN");
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        chip.setGravity(Gravity.CENTER);
+        chip.setIncludeFontPadding(false);
+        chip.setTextColor(0xFF9E9E9E);
+        chip.setContentDescription("Copy FEN");
+        chip.setClickable(true);
+        chip.setFocusable(false);
+
+        float density = context.getResources().getDisplayMetrics().density;
+        int pad = Math.round(6f * density);
+        chip.setPadding(pad, pad / 2, pad, pad / 2);
+
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0x33808080);
+        background.setCornerRadius(4f * density);
+        chip.setBackground(background);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.CENTER_VERTICAL;
+        lp.setMarginStart(pad / 2);
+        chip.setLayoutParams(lp);
+        return chip;
+    }
+
+    private static void copyFen(Object adapter, int position, View anchor) {
+        Activity activity = null;
+        try {
+            Object fragment = XposedHelpers.getObjectField(adapter, "g");
+            if (fragment != null) {
+                activity = (Activity) XposedHelpers.callMethod(fragment, "getActivity");
+            }
+        } catch (Throwable ignored) {
+        }
+
+        int moveIndex = moveIndexOf(adapter, position);
+        String fen = null;
+
+        Object engine = null;
+        if (activity != null) {
+            engine = findEngine(activity);
+        }
+        if (engine == null) {
+            engine = engineForMove(adapter, position);
+        }
+        if (engine != null) {
+            try {
+                fen = (String) XposedHelpers.callMethod(engine, "j", moveIndex);
+            } catch (Throwable ignored) {
+            }
+        }
+        if ((fen == null || fen.isEmpty()) && activity != null) {
+            try {
+                Object liveEngine = XposedHelpers.callMethod(activity, "o0");
+                if (liveEngine != null) {
+                    fen = (String) XposedHelpers.callMethod(liveEngine, "h");
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (fen == null || fen.isEmpty()) {
+            toast(anchor, "FEN not available");
+            return;
+        }
+
+        Context context = anchor.getContext();
+        try {
+            ClipboardManager clipboard =
+                    (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("FEN", fen));
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+
+        String copied = "Copied";
+        try {
+            copied = context.getString(STR_COPIED);
+        } catch (Throwable ignored) {
+        }
+        toast(anchor, copied);
+    }
+
+    /** Maps an adapter position to the move index used by the engine FEN history. */
+    private static int moveIndexOf(Object adapter, int position) {
+        try {
+            Object id = XposedHelpers.callMethod(adapter, "b", position);
+            if (id instanceof Long) {
+                return (int) ((Long) id).longValue();
+            }
+        } catch (Throwable ignored) {
+        }
+        return position;
+    }
+
+    /** Engine wrapper stored on the move item itself (nz1.b), if available. */
+    private static Object engineForMove(Object adapter, int position) {
+        try {
+            List<?> items = (List<?>) XposedHelpers.getObjectField(adapter, "f");
+            Object item = items.get(position);
+            Object move = XposedHelpers.getObjectField(item, "a");
+            Object engine = XposedHelpers.getObjectField(move, "b");
+            if (engine != null && engine.getClass().getName().equals("pz1")) {
+                return engine;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /** Finds the per-game engine wrapper (obfuscated type pz1) holding the FEN history. */
+    private static Object findEngine(Activity activity) {
+        for (Class<?> type = activity.getClass(); type != null && type != Object.class;
+                type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (!field.getType().getName().equals("pz1")) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(activity);
+                    if (value != null) {
+                        return value;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void toast(View anchor, String message) {
+        try {
+            Toast.makeText(anchor.getContext(), message, Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {
+        }
+    }
+}
