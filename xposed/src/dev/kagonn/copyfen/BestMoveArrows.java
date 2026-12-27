@@ -54,10 +54,15 @@ final class BestMoveArrows {
     private static volatile String lastActivity = "-";
     private static volatile boolean boardHookInstalled;
     private static volatile boolean fenHookInstalled;
+    private static volatile boolean touchHookInstalled;
     private static volatile long lastFenPoll;
     private static volatile long lastSettingsPoll;
     private static volatile boolean arrowsEnabled = true;
     private static volatile boolean autoPlay;
+    private static volatile boolean autoNewGame;
+    private static volatile boolean autoPuzzle;
+    private static volatile boolean newGameScheduled;
+    private static volatile String puzzleScheduledKey;
     private static volatile String lastAppliedKey;
     private static volatile String scheduledKey;
     private static volatile long positionSetAt;
@@ -86,15 +91,17 @@ final class BestMoveArrows {
     private BestMoveArrows() {
     }
 
-    static void setHookStatus(boolean boardHook, boolean fenHook) {
+    static void setHookStatus(boolean boardHook, boolean fenHook, boolean touchHook) {
         boardHookInstalled = boardHook;
         fenHookInstalled = fenHook;
+        touchHookInstalled = touchHook;
     }
 
     static String diagnostics(Context context) {
         String arrow = bestKey != null && bestKey.equals(currentKey) ? bestMove : null;
         return "Hook papan: " + (boardHookInstalled ? "aktif" : "tidak")
                 + "\nHook setFen: " + (fenHookInstalled ? "aktif" : "tidak")
+                + "\nHook sentuh: " + (touchHookInstalled ? "aktif" : "tidak")
                 + "\nLayar: " + shortName(lastActivity)
                 + "\nFEN: " + (currentFen == null ? "-" : currentFen)
                 + "\nPanah: " + (arrow == null ? "-" : arrow)
@@ -107,6 +114,10 @@ final class BestMoveArrows {
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName
                 + "\nJeda jalan: " + Settings.minMoveMs(context) + " ms"
+                + "\nAuto permainan baru: "
+                + (Settings.autoNewGame(context) ? "aktif" : "nonaktif")
+                + "\nPuzzle otomatis: "
+                + (Settings.autoPuzzle(context) ? "aktif" : "nonaktif")
                 + "\nAnalisa: " + StockfishEngine.get(context).lastInfo()
                 + "\nEngine: " + StockfishEngine.get(context).status();
     }
@@ -150,14 +161,26 @@ final class BestMoveArrows {
             lastSettingsPoll = now;
             arrowsEnabled = Settings.arrowsEnabled(activity);
             autoPlay = Settings.autoPlay(activity);
+            autoNewGame = Settings.autoNewGame(activity);
+            autoPuzzle = Settings.autoPuzzle(activity);
         }
-        if (!arrowsEnabled && !autoPlay) {
+
+        drawOverlay(canvas, board);
+
+        if (autoNewGame) {
+            maybeAutoNewGame(activity, board);
+        }
+        if (!arrowsEnabled && !autoPlay && !autoPuzzle) {
             return;
         }
 
         if (now - lastFenPoll >= FEN_POLL_MS) {
             lastFenPoll = now;
             setPosition(activity, currentFenOf(activity));
+        }
+
+        if (autoPuzzle) {
+            maybeAutoPuzzle(activity, board);
         }
 
         String move = bestMove;
@@ -168,6 +191,131 @@ final class BestMoveArrows {
             }
             maybeAutoApply(activity, move);
         }
+    }
+
+    private static android.graphics.Paint overlayPaint;
+
+    private static final float OVERLAY_RADIUS_DP = 14f;
+    private static final float OVERLAY_MARGIN_DP = 4f;
+
+    /** True when the touch lands on the settings overlay icon. */
+    static boolean isOverlayHit(View board, float x, float y) {
+        float density = board.getResources().getDisplayMetrics().density;
+        float radius = OVERLAY_RADIUS_DP * density;
+        float cx = board.getWidth() - radius - OVERLAY_MARGIN_DP * density;
+        float cy = radius + OVERLAY_MARGIN_DP * density;
+        float dx = x - cx;
+        float dy = y - cy;
+        float hit = radius + 6f * density;
+        return dx * dx + dy * dy <= hit * hit;
+    }
+
+    static void openSettings(Context context) {
+        Settings.showDialog(context);
+    }
+
+    private static void drawOverlay(Canvas canvas, View board) {
+        if (board.getWidth() <= 0 || board.getHeight() <= 0) {
+            return;
+        }
+        float density = board.getResources().getDisplayMetrics().density;
+        float radius = OVERLAY_RADIUS_DP * density;
+        float cx = board.getWidth() - radius - OVERLAY_MARGIN_DP * density;
+        float cy = radius + OVERLAY_MARGIN_DP * density;
+        android.graphics.Paint paint = overlayPaint;
+        if (paint == null) {
+            paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            overlayPaint = paint;
+        }
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setColor(0xCC1B1B1B);
+        canvas.drawCircle(cx, cy, radius, paint);
+
+        paint.setStyle(android.graphics.Paint.Style.STROKE);
+        paint.setStrokeWidth(1.4f * density);
+        paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        paint.setColor(0xFFE8E8E8);
+        float half = radius * 0.5f;
+        for (int i = -1; i <= 1; i++) {
+            float y = cy + i * radius * 0.34f;
+            canvas.drawLine(cx - half, y, cx + half, y, paint);
+        }
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        canvas.drawCircle(cx - half * 0.45f, cy - radius * 0.34f, radius * 0.13f, paint);
+        canvas.drawCircle(cx + half * 0.35f, cy, radius * 0.13f, paint);
+        canvas.drawCircle(cx - half * 0.05f, cy + radius * 0.34f, radius * 0.13f, paint);
+    }
+
+    private static void maybeAutoNewGame(Activity activity, View board) {
+        String name = activity.getClass().getName();
+        if (!name.endsWith("GameComputerActivity") && !name.endsWith("GameGuestActivity")
+                && !name.endsWith("GameOnlineActivity")) {
+            return;
+        }
+        int state;
+        try {
+            Object engine = XposedHelpers.callMethod(activity, "o0");
+            if (engine == null) {
+                return;
+            }
+            state = (Integer) XposedHelpers.callMethod(engine, "v");
+        } catch (Throwable t) {
+            return;
+        }
+        if (state == 0) {
+            newGameScheduled = false;
+            return;
+        }
+        if (newGameScheduled) {
+            return;
+        }
+        newGameScheduled = true;
+        final Activity target = activity;
+        long delay = Settings.newGameDelayMs(activity);
+        log("game over (" + state + "), new game in " + delay + " ms");
+        board.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    XposedHelpers.callMethod(target, "u");
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+                newGameScheduled = false;
+            }
+        }, delay);
+    }
+
+    private static void maybeAutoPuzzle(Activity activity, View board) {
+        if (!activity.getClass().getName().endsWith("PuzzlesActivity")) {
+            return;
+        }
+        final String key = currentKey;
+        if (key == null || key.equals(puzzleScheduledKey)) {
+            return;
+        }
+        puzzleScheduledKey = key;
+        final Activity target = activity;
+        long delay = Settings.minMoveMs(activity);
+        board.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!key.equals(currentKey)) {
+                    return;
+                }
+                try {
+                    Object move = XposedHelpers.callMethod(target, "I0");
+                    if (move == null) {
+                        log("puzzle solved");
+                        return;
+                    }
+                    XposedHelpers.callMethod(target, "P0", move);
+                    log("puzzle move played");
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        }, delay);
     }
 
     /** Runs an analysis for the current position right away (blocking). */

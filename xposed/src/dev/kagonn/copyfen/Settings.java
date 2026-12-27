@@ -23,6 +23,9 @@ final class Settings {
     private static final String KEY_ARROWS = "arrows";
     private static final String KEY_AUTO = "auto_play";
     private static final String KEY_MIN_MOVE_MS = "min_move_ms";
+    private static final String KEY_AUTO_NEW_GAME = "auto_new_game";
+    private static final String KEY_NEW_GAME_DELAY = "new_game_delay_ms";
+    private static final String KEY_AUTO_PUZZLE = "auto_puzzle";
     private static final String KEY_THINK_MS = "think_ms";
     private static final String KEY_DEPTH = "depth";
     private static final String KEY_THREADS = "threads";
@@ -37,6 +40,9 @@ final class Settings {
     private static final int DEFAULT_MIN_MOVE_MS = 1000;
     private static final int MAX_MIN_MOVE_MS = 5000;
     private static final int MIN_MOVE_STEP_MS = 250;
+    private static final int DEFAULT_NEW_GAME_DELAY_MS = 3000;
+    private static final int MAX_NEW_GAME_DELAY_MS = 10000;
+    private static final int NEW_GAME_DELAY_STEP_MS = 500;
     private static final int MAX_HASH_MB = 256;
 
     private Settings() {
@@ -52,6 +58,19 @@ final class Settings {
 
     static void setAutoPlay(Context context, boolean value) {
         prefs(context).edit().putBoolean(KEY_AUTO, value).apply();
+    }
+
+    static boolean autoNewGame(Context context) {
+        return prefs(context).getBoolean(KEY_AUTO_NEW_GAME, false);
+    }
+
+    static int newGameDelayMs(Context context) {
+        return clamp(prefs(context).getInt(KEY_NEW_GAME_DELAY, DEFAULT_NEW_GAME_DELAY_MS),
+                0, MAX_NEW_GAME_DELAY_MS);
+    }
+
+    static boolean autoPuzzle(Context context) {
+        return prefs(context).getBoolean(KEY_AUTO_PUZZLE, false);
     }
 
     /** Minimum time between a new position and the automatic move, 0 = off. */
@@ -118,6 +137,31 @@ final class Settings {
             }
         });
         box.addView(minMove);
+
+        final CheckBox autoNew = new CheckBox(context);
+        autoNew.setText("Mulai permainan baru otomatis setelah selesai");
+        autoNew.setChecked(autoNewGame(context));
+        box.addView(autoNew);
+
+        final TextView newGameLabel = new TextView(context);
+        newGameLabel.setText(newGameText(newGameDelayMs(context)));
+        box.addView(newGameLabel);
+
+        final SeekBar newGameDelay = new SeekBar(context);
+        newGameDelay.setMax(MAX_NEW_GAME_DELAY_MS / NEW_GAME_DELAY_STEP_MS);
+        newGameDelay.setProgress(newGameDelayMs(context) / NEW_GAME_DELAY_STEP_MS);
+        newGameDelay.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                newGameLabel.setText(newGameText(progress * NEW_GAME_DELAY_STEP_MS));
+            }
+        });
+        box.addView(newGameDelay);
+
+        final CheckBox autoPuzzle = new CheckBox(context);
+        autoPuzzle.setText("Selesaikan puzzle otomatis");
+        autoPuzzle.setChecked(autoPuzzle(context));
+        box.addView(autoPuzzle);
 
         final TextView thinkLabel = new TextView(context);
         thinkLabel.setText("Waktu pikir: " + thinkMs(context) + " ms");
@@ -260,6 +304,10 @@ final class Settings {
                                 .putBoolean(KEY_AUTO, auto.isChecked())
                                 .putInt(KEY_MIN_MOVE_MS,
                                         minMove.getProgress() * MIN_MOVE_STEP_MS)
+                                .putBoolean(KEY_AUTO_NEW_GAME, autoNew.isChecked())
+                                .putInt(KEY_NEW_GAME_DELAY,
+                                        newGameDelay.getProgress() * NEW_GAME_DELAY_STEP_MS)
+                                .putBoolean(KEY_AUTO_PUZZLE, autoPuzzle.isChecked())
                                 .putInt(KEY_THINK_MS, MIN_THINK_MS + think.getProgress() * 100)
                                 .putInt(KEY_DEPTH, depth.getProgress())
                                 .putInt(KEY_THREADS, threads.getProgress() + 1)
@@ -270,6 +318,10 @@ final class Settings {
                 })
                 .setNegativeButton("Batal", null)
                 .show();
+    }
+
+    private static String newGameText(int value) {
+        return "Jeda permainan baru: " + value + " ms";
     }
 
     private static String minMoveText(int value) {

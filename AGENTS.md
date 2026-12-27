@@ -33,6 +33,16 @@ deliverables:
 - Engine settings: depth (0 = use `go movetime`, >0 = `go depth`), threads and
   hash. A running search is aborted by position key when the board changes, and
   the settings dialog reports the depth the engine actually reached.
+- Settings overlay: a small sliders icon is drawn in the board's top-right
+  corner from `dispatchDraw`; `dispatchTouchEvent` consumes taps inside it and
+  opens the settings dialog, so settings are reachable without the move list.
+- Auto new game: `t00.v()` returns -1/1 (mate) or 99 (draw), 0 while playing.
+  On a finished game the module waits `new_game_delay_ms` and calls the
+  activity's `u()`, which restarts with the current mode (computer, guest and
+  online activities all have it).
+- Auto puzzle: `PuzzlesActivity.I0()` returns the next solution move and
+  `P0(move)` plays it through the app's own path, so the module just repeats
+  that on every new puzzle position.
 - Auto play: the "AUTO" chip in each move row (or the settings checkbox) applies
   the engine move through the board's own listener, `ChessBoardView.j` (`Lh90`)
   method `f(ky3, ky3)`. That listener runs the app pipeline (`pz1.v`, animation,
