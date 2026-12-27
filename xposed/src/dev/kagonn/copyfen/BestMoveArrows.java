@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.graphics.Canvas;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -33,6 +35,7 @@ final class BestMoveArrows {
             "com.splendapps.checkmate.activity.GameGuestActivity",
             "com.splendapps.checkmate.activity.GameOnlineActivity",
             "com.splendapps.checkmate.activity.GameAnalysisActivity",
+            "com.splendapps.checkmate.activity.PuzzlesActivity",
     };
 
     private static final int ARROW_COLOR = 0xFF2196F3;
@@ -65,6 +68,10 @@ final class BestMoveArrows {
     private static volatile boolean autoNewGame;
     private static volatile boolean autoPuzzle;
     private static volatile boolean newGameScheduled;
+    private static volatile Activity restartedFor;
+    private static volatile int puzzleRetries;
+    private static volatile String lastAction = "-";
+    private static volatile boolean heartbeatRunning;
     private static volatile String puzzleScheduledKey;
     private static volatile String lastAppliedKey;
     private static volatile String scheduledKey;
@@ -114,6 +121,7 @@ final class BestMoveArrows {
                 + "\nAuto: " + (Settings.autoPlay(context) ? "aktif" : "nonaktif")
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName
+                + "\nAksi: " + lastAction
                 + "\nJeda jalan: " + Settings.minMoveMs(context) + " ms"
                 + "\nAuto permainan baru: "
                 + (Settings.autoNewGame(context) ? "aktif" : "nonaktif")
@@ -137,6 +145,7 @@ final class BestMoveArrows {
         activityRef = new WeakReference<Activity>(activity);
         appLoader = board.getClass().getClassLoader();
         updateCellMap(board, fen);
+        startHeartbeat();
         if (!Settings.arrowsEnabled(activity) && !Settings.autoPlay(activity)) {
             return;
         }
@@ -156,6 +165,7 @@ final class BestMoveArrows {
         boardRef = new WeakReference<View>(board);
         activityRef = new WeakReference<Activity>(activity);
         appLoader = board.getClass().getClassLoader();
+        startHeartbeat();
 
         long now = SystemClock.uptimeMillis();
         if (now - lastSettingsPoll >= SETTINGS_POLL_MS) {
@@ -357,6 +367,60 @@ final class BestMoveArrows {
         }
     }
 
+    private static void note(String action) {
+        lastAction = action;
+    }
+
+    private static final long HEARTBEAT_MS = 500;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private static final Runnable HEARTBEAT = new Runnable() {
+        @Override
+        public void run() {
+            heartbeatRunning = false;
+            View board = boardRef.get();
+            Activity activity = activityRef.get();
+            if (board == null || activity == null || !board.isAttachedToWindow()) {
+                return;
+            }
+            try {
+                tick(activity, board);
+            } catch (Throwable t) {
+                XposedBridge.log(t);
+            }
+            startHeartbeat();
+        }
+    };
+
+    private static void startHeartbeat() {
+        if (heartbeatRunning) {
+            return;
+        }
+        heartbeatRunning = true;
+        MAIN.postDelayed(HEARTBEAT, HEARTBEAT_MS);
+    }
+
+    private static void tick(Activity activity, View board) {
+        arrowsEnabled = Settings.arrowsEnabled(activity);
+        autoPlay = Settings.autoPlay(activity);
+        autoNewGame = Settings.autoNewGame(activity);
+        autoPuzzle = Settings.autoPuzzle(activity);
+        if (arrowsEnabled || autoPlay || autoPuzzle) {
+            setPosition(activity, currentFenOf(activity));
+        }
+        if (autoNewGame) {
+            maybeAutoNewGame(activity, board);
+        }
+        if (autoPuzzle) {
+            maybeAutoPuzzle(activity, board);
+        }
+        String move = bestMove;
+        String key = bestKey;
+        if (move != null && key != null && key.equals(currentKey)) {
+            maybeAutoApply(activity, move);
+        }
+    }
+
     private static void maybeAutoNewGame(Activity activity, View board) {
         String name = activity.getClass().getName();
         if (!name.endsWith("GameComputerActivity") && !name.endsWith("GameGuestActivity")
@@ -367,20 +431,25 @@ final class BestMoveArrows {
         try {
             Object engine = XposedHelpers.callMethod(activity, "o0");
             if (engine == null) {
+                note("baru: engine kosong");
                 return;
             }
             state = (Integer) XposedHelpers.callMethod(engine, "v");
         } catch (Throwable t) {
+            note("baru: gagal baca status");
             return;
         }
+        note("status=" + state);
         if (state == 0) {
             newGameScheduled = false;
+            restartedFor = null;
             return;
         }
-        if (newGameScheduled) {
+        if (newGameScheduled || activity == restartedFor) {
             return;
         }
         newGameScheduled = true;
+        restartedFor = activity;
         final Activity target = activity;
         long delay = Settings.newGameDelayMs(activity);
         log("game over (" + state + "), new game in " + delay + " ms");
@@ -389,8 +458,10 @@ final class BestMoveArrows {
             public void run() {
                 try {
                     XposedHelpers.callMethod(target, "u");
+                    note("permainan baru dijalankan");
                 } catch (Throwable t) {
                     XposedBridge.log(t);
+                    note("permainan baru gagal");
                 }
                 newGameScheduled = false;
             }
@@ -402,10 +473,15 @@ final class BestMoveArrows {
             return;
         }
         final String key = currentKey;
-        if (key == null || key.equals(puzzleScheduledKey)) {
+        if (key == null) {
+            note("puzzle: FEN belum ada");
+            return;
+        }
+        if (key.equals(puzzleScheduledKey)) {
             return;
         }
         puzzleScheduledKey = key;
+        puzzleRetries = 0;
         final Activity target = activity;
         long delay = Settings.minMoveMs(activity);
         board.postDelayed(new Runnable() {
@@ -417,13 +493,20 @@ final class BestMoveArrows {
                 try {
                     Object move = XposedHelpers.callMethod(target, "I0");
                     if (move == null) {
-                        log("puzzle solved");
+                        note("puzzle: solusi kosong");
+                        puzzleScheduledKey = null;
+                        if (puzzleRetries < 6) {
+                            puzzleRetries++;
+                            board.postDelayed(this, 700);
+                        }
                         return;
                     }
+                    puzzleRetries = 0;
                     XposedHelpers.callMethod(target, "P0", move);
-                    log("puzzle move played");
+                    note("puzzle: langkah dimainkan");
                 } catch (Throwable t) {
                     XposedBridge.log(t);
+                    note("puzzle: error " + t.getClass().getSimpleName());
                 }
             }
         }, delay);
@@ -790,17 +873,66 @@ final class BestMoveArrows {
         return false;
     }
 
+    private static final Map<String, java.lang.reflect.Field> CONTROLLERS =
+            new java.util.HashMap<String, java.lang.reflect.Field>();
+
+    /** The game controller (pz1) held by an activity, needed where o0() is empty. */
+    private static Object controllerOf(Activity activity) {
+        Class<?> type = activity.getClass();
+        String name = type.getName();
+        synchronized (CONTROLLERS) {
+            java.lang.reflect.Field cached = CONTROLLERS.get(name);
+            if (cached != null) {
+                try {
+                    return cached.get(activity);
+                } catch (Throwable ignored) {
+                    return null;
+                }
+            }
+        }
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (java.lang.reflect.Field field : c.getDeclaredFields()) {
+                if (!field.getType().getName().endsWith("pz1")) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(activity);
+                    if (value != null) {
+                        synchronized (CONTROLLERS) {
+                            CONTROLLERS.put(name, field);
+                        }
+                        return value;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
     private static String currentFenOf(Activity activity) {
         try {
             Object game = XposedHelpers.callMethod(activity, "o0");
-            if (game == null) {
-                return null;
+            if (game != null) {
+                Object fen = XposedHelpers.callMethod(game, "h");
+                if (fen instanceof String) {
+                    return (String) fen;
+                }
             }
-            Object fen = XposedHelpers.callMethod(game, "h");
-            return fen instanceof String ? (String) fen : null;
         } catch (Throwable ignored) {
-            return null;
         }
+        Object controller = controllerOf(activity);
+        if (controller != null) {
+            try {
+                Object fen = XposedHelpers.callMethod(controller, "h");
+                if (fen instanceof String) {
+                    return (String) fen;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     /** Board, side to move, castling and en passant: ignores move counters. */
