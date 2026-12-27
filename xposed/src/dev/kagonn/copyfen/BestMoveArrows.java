@@ -59,6 +59,11 @@ final class BestMoveArrows {
     private static volatile boolean arrowsEnabled = true;
     private static volatile boolean autoPlay;
     private static volatile String lastAppliedKey;
+    private static volatile java.util.Map<String, Integer> squareTable;
+    private static volatile int[] cellMap;
+    private static volatile String cellMapKey;
+    private static volatile String cellMapName = "-";
+    private static volatile ClassLoader appLoader;
     private static WeakReference<View> boardRef = new WeakReference<View>(null);
     private static WeakReference<Activity> activityRef = new WeakReference<Activity>(null);
     private static volatile String runningKey;
@@ -96,6 +101,9 @@ final class BestMoveArrows {
                         : Settings.thinkMs(context) + " ms")
                 + ", " + Settings.threads(context) + " thread, "
                 + Settings.hashMb(context) + " MB"
+                + "\nAuto: " + (Settings.autoPlay(context) ? "aktif" : "nonaktif")
+                + "\nGiliran: " + turnInfo()
+                + "\nPeta papan: " + cellMapName
                 + "\nAnalisa: " + StockfishEngine.get(context).lastInfo()
                 + "\nEngine: " + StockfishEngine.get(context).status();
     }
@@ -112,6 +120,8 @@ final class BestMoveArrows {
         }
         boardRef = new WeakReference<View>(board);
         activityRef = new WeakReference<Activity>(activity);
+        appLoader = board.getClass().getClassLoader();
+        updateCellMap(board, fen);
         if (!Settings.arrowsEnabled(activity) && !Settings.autoPlay(activity)) {
             return;
         }
@@ -130,6 +140,7 @@ final class BestMoveArrows {
         }
         boardRef = new WeakReference<View>(board);
         activityRef = new WeakReference<Activity>(activity);
+        appLoader = board.getClass().getClassLoader();
 
         long now = SystemClock.uptimeMillis();
         if (now - lastSettingsPoll >= SETTINGS_POLL_MS) {
@@ -230,11 +241,51 @@ final class BestMoveArrows {
         });
     }
 
+    /**
+     * Index of a square in the engine's own table (zz.k), which is what the
+     * board hands to the game controller. It is not the same as the index used
+     * for drawing.
+     */
+    private static int engineIndex(String uci, int offset) {
+        char file = uci.charAt(offset);
+        char rank = uci.charAt(offset + 1);
+        if (file < 'a' || file > 'h' || rank < '1' || rank > '8') {
+            return -1;
+        }
+        java.util.Map<String, Integer> table = squareTable();
+        Integer index = table.get("" + file + rank);
+        if (index != null) {
+            return index;
+        }
+        return ('8' - rank) * 8 + (file - 'a');
+    }
+
+    private static java.util.Map<String, Integer> squareTable() {
+        java.util.Map<String, Integer> table = squareTable;
+        if (table != null) {
+            return table;
+        }
+        table = new java.util.HashMap<String, Integer>();
+        try {
+            Object[] names = (Object[]) XposedHelpers.getStaticObjectField(
+                    XposedHelpers.findClass("zz", appLoader), "k");
+            for (int i = 0; i < names.length; i++) {
+                if (names[i] instanceof String) {
+                    table.put((String) names[i], i);
+                }
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        squareTable = table;
+        return table;
+    }
+
     /** Plays the move through the board's own move listener, like a user drag. */
     private static void applyMove(View board, String uci) {
         try {
-            int from = squareIndex(uci, 0);
-            int to = squareIndex(uci, 2);
+            int from = engineIndex(uci, 0);
+            int to = engineIndex(uci, 2);
             if (from < 0 || to < 0) {
                 return;
             }
@@ -389,9 +440,18 @@ final class BestMoveArrows {
             if (cells == null || cells.length < 64) {
                 return;
             }
-            boolean flipped = Boolean.TRUE.equals(XposedHelpers.callMethod(board, "getFlip"));
-            int fromIndex = flipped ? cells.length - 1 - from : from;
-            int toIndex = flipped ? cells.length - 1 - to : to;
+            int[] map = cellMap;
+            int fromIndex;
+            int toIndex;
+            if (map != null) {
+                fromIndex = map[from];
+                toIndex = map[to];
+            } else {
+                boolean flipped = Boolean.TRUE.equals(
+                        XposedHelpers.callMethod(board, "getFlip"));
+                fromIndex = flipped ? cells.length - 1 - from : from;
+                toIndex = flipped ? cells.length - 1 - to : to;
+            }
             Object fromCell = XposedHelpers.getObjectField(cells[fromIndex], "c");
             Object toCell = XposedHelpers.getObjectField(cells[toIndex], "c");
             if (fromCell == null || toCell == null) {
@@ -404,6 +464,21 @@ final class BestMoveArrows {
                 drawErrorLogged = true;
                 XposedBridge.log(t);
             }
+        }
+    }
+
+    private static String turnInfo() {
+        View board = boardRef.get();
+        if (board == null) {
+            return "-";
+        }
+        try {
+            boolean whiteTurn = Boolean.TRUE.equals(
+                    XposedHelpers.callMethod(board, "getWhiteTurn"));
+            return (whiteTurn ? "putih" : "hitam")
+                    + (isUserTurn(board) ? " (giliran Anda)" : " (bukan giliran Anda)");
+        } catch (Throwable t) {
+            return "-";
         }
     }
 
@@ -455,17 +530,102 @@ final class BestMoveArrows {
         return dot >= 0 ? className.substring(dot + 1) : className;
     }
 
-    /**
-     * ChessBoardView numbers squares with a8 = 0 and h1 = 63 (see its setFen
-     * and H methods), not the usual a1 = 0.
-     */
+    /** Square index with a1 = 0, h8 = 63. */
     private static int squareIndex(String uci, int offset) {
         char file = uci.charAt(offset);
         char rank = uci.charAt(offset + 1);
         if (file < 'a' || file > 'h' || rank < '1' || rank > '8') {
             return -1;
         }
-        return ('8' - rank) * 8 + (file - 'a');
+        return (rank - '1') * 8 + (file - 'a');
+    }
+
+    /**
+     * Works out how board cells relate to squares by comparing the pieces the
+     * view holds with the FEN, so the arrow cannot drift from the real board.
+     */
+    private static void updateCellMap(View board, String fen) {
+        if (fen == null) {
+            return;
+        }
+        String key = positionKey(fen);
+        if (key.equals(cellMapKey)) {
+            return;
+        }
+        char[] fenBoard = fenBoard(fen);
+        if (fenBoard == null) {
+            return;
+        }
+        try {
+            Object[] cells = (Object[]) XposedHelpers.getObjectField(board, "o");
+            if (cells == null || cells.length < 64) {
+                return;
+            }
+            char[] boardChars = new char[64];
+            for (int i = 0; i < 64; i++) {
+                Object piece = XposedHelpers.getObjectField(cells[i], "d");
+                if (piece == null) {
+                    continue;
+                }
+                Object value = XposedHelpers.callMethod(piece, "getPiece");
+                if (value instanceof Character) {
+                    boardChars[i] = (Character) value;
+                }
+            }
+            int[][] variants = {{0, 0}, {7, 7}, {0, 7}, {7, 0}};
+            String[] names = {"normal", "rot180", "file", "rank"};
+            for (int v = 0; v < variants.length; v++) {
+                int[] variant = variants[v];
+                int[] map = new int[64];
+                boolean matches = true;
+                for (int rank = 0; rank < 8 && matches; rank++) {
+                    for (int file = 0; file < 8 && matches; file++) {
+                        int row = variant[0] == 0 ? rank : 7 - rank;
+                        int column = variant[1] == 0 ? file : 7 - file;
+                        int cell = row * 8 + column;
+                        map[rank * 8 + file] = cell;
+                        if (fenBoard[rank * 8 + file] != boardChars[cell]) {
+                            matches = false;
+                        }
+                    }
+                }
+                if (matches) {
+                    cellMap = map;
+                    cellMapKey = key;
+                    cellMapName = names[v];
+                    return;
+                }
+            }
+            log("cell map: no match for " + key);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
+    /** FEN board field as 64 piece chars with a1 = 0. */
+    private static char[] fenBoard(String fen) {
+        char[] board = new char[64];
+        int rank = 7;
+        int file = 0;
+        for (int i = 0; i < fen.length(); i++) {
+            char c = fen.charAt(i);
+            if (c == ' ') {
+                break;
+            }
+            if (c == '/') {
+                rank--;
+                file = 0;
+            } else if (c >= '1' && c <= '8') {
+                file += c - '0';
+            } else {
+                if (rank < 0 || file > 7) {
+                    return null;
+                }
+                board[rank * 8 + file] = c;
+                file++;
+            }
+        }
+        return board;
     }
 
     private static void log(String message) {
