@@ -60,6 +60,18 @@ final class Settings {
         prefs(context).edit().putBoolean(KEY_AUTO, value).apply();
     }
 
+    static float overlayX(Context context) {
+        return prefs(context).getFloat("overlay_x", -1f);
+    }
+
+    static float overlayY(Context context) {
+        return prefs(context).getFloat("overlay_y", -1f);
+    }
+
+    static void setOverlayPosition(Context context, float x, float y) {
+        prefs(context).edit().putFloat("overlay_x", x).putFloat("overlay_y", y).apply();
+    }
+
     static boolean autoNewGame(Context context) {
         return prefs(context).getBoolean(KEY_AUTO_NEW_GAME, false);
     }

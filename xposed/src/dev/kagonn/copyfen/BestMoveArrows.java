@@ -5,7 +5,11 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.graphics.Canvas;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import java.lang.ref.WeakReference;
 import java.util.LinkedHashMap;
@@ -54,7 +58,6 @@ final class BestMoveArrows {
     private static volatile String lastActivity = "-";
     private static volatile boolean boardHookInstalled;
     private static volatile boolean fenHookInstalled;
-    private static volatile boolean touchHookInstalled;
     private static volatile long lastFenPoll;
     private static volatile long lastSettingsPoll;
     private static volatile boolean arrowsEnabled = true;
@@ -91,17 +94,15 @@ final class BestMoveArrows {
     private BestMoveArrows() {
     }
 
-    static void setHookStatus(boolean boardHook, boolean fenHook, boolean touchHook) {
+    static void setHookStatus(boolean boardHook, boolean fenHook) {
         boardHookInstalled = boardHook;
         fenHookInstalled = fenHook;
-        touchHookInstalled = touchHook;
     }
 
     static String diagnostics(Context context) {
         String arrow = bestKey != null && bestKey.equals(currentKey) ? bestMove : null;
         return "Hook papan: " + (boardHookInstalled ? "aktif" : "tidak")
                 + "\nHook setFen: " + (fenHookInstalled ? "aktif" : "tidak")
-                + "\nHook sentuh: " + (touchHookInstalled ? "aktif" : "tidak")
                 + "\nLayar: " + shortName(lastActivity)
                 + "\nFEN: " + (currentFen == null ? "-" : currentFen)
                 + "\nPanah: " + (arrow == null ? "-" : arrow)
@@ -165,7 +166,7 @@ final class BestMoveArrows {
             autoPuzzle = Settings.autoPuzzle(activity);
         }
 
-        drawOverlay(canvas, board);
+        ensureOverlay(activity, board);
 
         if (autoNewGame) {
             maybeAutoNewGame(activity, board);
@@ -193,57 +194,167 @@ final class BestMoveArrows {
         }
     }
 
-    private static android.graphics.Paint overlayPaint;
+    private static final int OVERLAY_ID = 0x00F3F3F5;
+    private static final float OVERLAY_SIZE_DP = 38f;
 
-    private static final float OVERLAY_RADIUS_DP = 14f;
-    private static final float OVERLAY_MARGIN_DP = 4f;
+    private static WeakReference<ViewGroup> overlayRoot;
 
-    /** True when the touch lands on the settings overlay icon. */
-    static boolean isOverlayHit(View board, float x, float y) {
-        float density = board.getResources().getDisplayMetrics().density;
-        float radius = OVERLAY_RADIUS_DP * density;
-        float cx = board.getWidth() - radius - OVERLAY_MARGIN_DP * density;
-        float cy = radius + OVERLAY_MARGIN_DP * density;
-        float dx = x - cx;
-        float dy = y - cy;
-        float hit = radius + 6f * density;
-        return dx * dx + dy * dy <= hit * hit;
-    }
-
-    static void openSettings(Context context) {
-        Settings.showDialog(context);
-    }
-
-    private static void drawOverlay(Canvas canvas, View board) {
-        if (board.getWidth() <= 0 || board.getHeight() <= 0) {
+    /** Adds the draggable settings icon on top of the activity window. */
+    static void ensureOverlay(final Activity activity, final View board) {
+        ViewGroup root;
+        try {
+            root = (ViewGroup) activity.getWindow().getDecorView();
+        } catch (Throwable t) {
             return;
         }
-        float density = board.getResources().getDisplayMetrics().density;
-        float radius = OVERLAY_RADIUS_DP * density;
-        float cx = board.getWidth() - radius - OVERLAY_MARGIN_DP * density;
-        float cy = radius + OVERLAY_MARGIN_DP * density;
-        android.graphics.Paint paint = overlayPaint;
-        if (paint == null) {
-            paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            overlayPaint = paint;
+        if (root == null) {
+            return;
         }
-        paint.setStyle(android.graphics.Paint.Style.FILL);
-        paint.setColor(0xCC1B1B1B);
-        canvas.drawCircle(cx, cy, radius, paint);
+        ViewGroup cached = overlayRoot == null ? null : overlayRoot.get();
+        if (cached == root) {
+            return;
+        }
+        final float density = activity.getResources().getDisplayMetrics().density;
+        final int size = Math.round(OVERLAY_SIZE_DP * density);
+        View icon = new View(activity) {
+            private final android.graphics.Paint paint =
+                    new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
-        paint.setStyle(android.graphics.Paint.Style.STROKE);
-        paint.setStrokeWidth(1.4f * density);
-        paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-        paint.setColor(0xFFE8E8E8);
-        float half = radius * 0.5f;
-        for (int i = -1; i <= 1; i++) {
-            float y = cy + i * radius * 0.34f;
-            canvas.drawLine(cx - half, y, cx + half, y, paint);
+            @Override
+            protected void onDraw(Canvas canvas) {
+                float w = getWidth();
+                float h = getHeight();
+                float radius = Math.min(w, h) / 2f;
+                float cx = w / 2f;
+                float cy = h / 2f;
+                paint.setStyle(android.graphics.Paint.Style.FILL);
+                paint.setColor(0xCC1B1B1B);
+                canvas.drawCircle(cx, cy, radius, paint);
+
+                paint.setStyle(android.graphics.Paint.Style.STROKE);
+                paint.setStrokeWidth(1.6f * density);
+                paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                paint.setColor(0xFFE8E8E8);
+                float half = radius * 0.5f;
+                for (int i = -1; i <= 1; i++) {
+                    float y = cy + i * radius * 0.34f;
+                    canvas.drawLine(cx - half, y, cx + half, y, paint);
+                }
+                paint.setStyle(android.graphics.Paint.Style.FILL);
+                canvas.drawCircle(cx - half * 0.45f, cy - radius * 0.34f, radius * 0.13f, paint);
+                canvas.drawCircle(cx + half * 0.35f, cy, radius * 0.13f, paint);
+                canvas.drawCircle(cx - half * 0.05f, cy + radius * 0.34f, radius * 0.13f, paint);
+            }
+        };
+        icon.setId(OVERLAY_ID);
+        icon.setContentDescription("Pengaturan");
+        icon.setElevation(6f * density);
+        icon.setClickable(true);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size);
+        params.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+        icon.setLayoutParams(params);
+        icon.setOnTouchListener(new OverlayTouch(activity, root, size));
+        try {
+            root.addView(icon);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+            return;
         }
-        paint.setStyle(android.graphics.Paint.Style.FILL);
-        canvas.drawCircle(cx - half * 0.45f, cy - radius * 0.34f, radius * 0.13f, paint);
-        canvas.drawCircle(cx + half * 0.35f, cy, radius * 0.13f, paint);
-        canvas.drawCircle(cx - half * 0.05f, cy + radius * 0.34f, radius * 0.13f, paint);
+        overlayRoot = new WeakReference<ViewGroup>(root);
+        final View added = icon;
+        icon.post(new Runnable() {
+            @Override
+            public void run() {
+                positionOverlay(activity, (ViewGroup) added.getParent(), added, board, size);
+            }
+        });
+    }
+
+    private static void positionOverlay(Activity activity, ViewGroup root, View icon,
+                                        View board, int size) {
+        if (root == null) {
+            return;
+        }
+        int width = root.getWidth();
+        int height = root.getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        float density = activity.getResources().getDisplayMetrics().density;
+        float x = Settings.overlayX(activity) * width;
+        float y = Settings.overlayY(activity) * height;
+        if (Settings.overlayX(activity) < 0f || Settings.overlayY(activity) < 0f) {
+            if (board != null && board.getWidth() > 0) {
+                int[] boardLocation = new int[2];
+                int[] rootLocation = new int[2];
+                board.getLocationOnScreen(boardLocation);
+                root.getLocationOnScreen(rootLocation);
+                x = boardLocation[0] - rootLocation[0] + board.getWidth() - size - 6f * density;
+                y = boardLocation[1] - rootLocation[1] + 6f * density;
+            } else {
+                x = width - size - 6f * density;
+                y = 6f * density;
+            }
+        }
+        icon.setX(Math.max(0f, Math.min(x, width - size)));
+        icon.setY(Math.max(0f, Math.min(y, height - size)));
+    }
+
+    private static final class OverlayTouch implements View.OnTouchListener {
+        private final Activity activity;
+        private final ViewGroup root;
+        private final int slop;
+        private float downX;
+        private float downY;
+        private float startX;
+        private float startY;
+        private boolean moved;
+
+        OverlayTouch(Activity activity, ViewGroup root, int size) {
+            this.activity = activity;
+            this.root = root;
+            this.slop = ViewConfiguration.get(activity).getScaledTouchSlop();
+        }
+
+        @Override
+        public boolean onTouch(View view, MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = event.getRawX();
+                    downY = event.getRawY();
+                    startX = view.getX();
+                    startY = view.getY();
+                    moved = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = event.getRawX() - downX;
+                    float dy = event.getRawY() - downY;
+                    if (!moved && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
+                        moved = true;
+                    }
+                    if (moved) {
+                        float maxX = Math.max(0, root.getWidth() - view.getWidth());
+                        float maxY = Math.max(0, root.getHeight() - view.getHeight());
+                        view.setX(Math.max(0f, Math.min(startX + dx, maxX)));
+                        view.setY(Math.max(0f, Math.min(startY + dy, maxY)));
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                    if (moved) {
+                        Settings.setOverlayPosition(activity,
+                                view.getX() / Math.max(1, root.getWidth()),
+                                view.getY() / Math.max(1, root.getHeight()));
+                    } else {
+                        Settings.showDialog(activity);
+                    }
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    return true;
+                default:
+                    return false;
+            }
+        }
     }
 
     private static void maybeAutoNewGame(Activity activity, View board) {

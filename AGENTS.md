@@ -33,9 +33,10 @@ deliverables:
 - Engine settings: depth (0 = use `go movetime`, >0 = `go depth`), threads and
   hash. A running search is aborted by position key when the board changes, and
   the settings dialog reports the depth the engine actually reached.
-- Settings overlay: a small sliders icon is drawn in the board's top-right
-  corner from `dispatchDraw`; `dispatchTouchEvent` consumes taps inside it and
-  opens the settings dialog, so settings are reachable without the move list.
+- Settings overlay: a small sliders icon is a real floating view added to the
+  activity's decor view (above every other view), so it can be dragged anywhere
+  and stays on top. A tap opens the settings dialog, a drag moves it and saves
+  the position as a fraction of the window in prefs (`overlay_x`, `overlay_y`).
 - Auto new game: `t00.v()` returns -1/1 (mate) or 99 (draw), 0 while playing.
   On a finished game the module waits `new_game_delay_ms` and calls the
   activity's `u()`, which restarts with the current mode (computer, guest and

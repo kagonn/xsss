@@ -8,7 +8,6 @@ import android.graphics.Canvas;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -33,8 +32,6 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
     private static final String PKG = "com.splendapps.checkmate";
     private static final int CHIP_ID = 0x00F3F3F3;
     private static final int AUTO_ID = 0x00F3F3F4;
-
-    private static volatile boolean overlayDown;
     private static final int STR_COPIED = 0x7f130146;
 
     @Override
@@ -83,38 +80,6 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
             XposedBridge.log("CopyFen: board hook not installed: " + t);
         }
 
-        boolean touchHook = false;
-        try {
-            XposedHelpers.findAndHookMethod(
-                    "com.splendapps.checkmate.widget.chessboard.ChessBoardView",
-                    lp.classLoader, "dispatchTouchEvent", MotionEvent.class, new XC_MethodHook() {
-                        @Override
-                        protected void beforeHookedMethod(MethodHookParam param) {
-                            View board = (View) param.thisObject;
-                            MotionEvent event = (MotionEvent) param.args[0];
-                            int action = event.getActionMasked();
-                            if (action == MotionEvent.ACTION_DOWN) {
-                                overlayDown = BestMoveArrows.isOverlayHit(
-                                        board, event.getX(), event.getY());
-                                if (overlayDown) {
-                                    BestMoveArrows.openSettings(board.getContext());
-                                    param.setResult(Boolean.TRUE);
-                                }
-                            } else if (overlayDown) {
-                                param.setResult(Boolean.TRUE);
-                                if (action == MotionEvent.ACTION_UP
-                                        || action == MotionEvent.ACTION_CANCEL) {
-                                    overlayDown = false;
-                                }
-                            }
-                        }
-                    });
-            touchHook = true;
-            XposedBridge.log("CopyFen: board touch hook installed");
-        } catch (Throwable t) {
-            XposedBridge.log("CopyFen: board touch hook not installed: " + t);
-        }
-
         boolean fenHook = false;
         try {
             XposedHelpers.findAndHookMethod(
@@ -136,7 +101,7 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
             XposedBridge.log("CopyFen: setFen hook not installed: " + t);
         }
 
-        BestMoveArrows.setHookStatus(boardHook, fenHook, touchHook);
+        BestMoveArrows.setHookStatus(boardHook, fenHook);
     }
 
     private static void bindChip(Object adapter, Object holder, int position) {
