@@ -139,6 +139,7 @@ final class BestMoveArrows {
                 + "\nJeda jalan: " + Settings.minMoveMs(context) + " ms"
                 + "\nAuto permainan baru: "
                 + (Settings.autoNewGame(context) ? "aktif" : "nonaktif")
+                + "\nLatar belakang: " + (Settings.backgroundPlay(context) ? "aktif" : "nonaktif")
                 + "\nPuzzle otomatis: "
                 + (Settings.autoPuzzle(context) ? "aktif" : "nonaktif")
                 + "\nAnalisa: " + StockfishEngine.get(context).lastInfo()

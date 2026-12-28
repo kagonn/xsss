@@ -33,6 +33,11 @@ deliverables:
 - Engine settings: depth (0 = use `go movetime`, >0 = `go depth`), threads and
   hash. A running search is aborted by position key when the board changes, and
   the settings dialog reports the depth the engine actually reached.
+- GameOnlineActivity.onStop marks the game invisible (R0().f(false)), removes the
+  clock runnables (I0, z0) and unregisters the network callback, so the match
+  stops when the app is backgrounded. The module hooks onStop on the three game
+  activities and calls the base class implementation instead when the
+  "Lanjut bertanding saat aplikasi di latar belakang" setting is on.
 - The icon follows every resumed activity (Activity.onResume hook), so it is
   present on screens without a board such as matchmaking and the continue panel;
   it is skipped inside its own settings dialog.

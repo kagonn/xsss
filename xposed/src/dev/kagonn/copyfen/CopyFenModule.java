@@ -104,8 +104,64 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
         installGameOverHooks(lp.classLoader);
         installControllerHook(lp.classLoader);
         installResumeHook(lp.classLoader);
+        installBackgroundHooks(lp.classLoader);
 
         BestMoveArrows.setHookStatus(boardHook, fenHook);
+    }
+
+    /**
+     * The game activities clear their clock and mark the game invisible in
+     * onStop, which ends the match as soon as the app goes to the background.
+     * The base class implementation is called instead, so the game keeps going.
+     */
+    private static void installBackgroundHooks(ClassLoader classLoader) {
+        String[] activities = {
+                "com.splendapps.checkmate.activity.GameOnlineActivity",
+                "com.splendapps.checkmate.activity.GameComputerActivity",
+                "com.splendapps.checkmate.activity.GameGuestActivity"};
+        int installed = 0;
+        for (String name : activities) {
+            try {
+                XposedHelpers.findAndHookMethod(name, classLoader, "onStop", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        Activity activity = (Activity) param.thisObject;
+                        try {
+                            if (!Settings.backgroundPlay(activity)) {
+                                return;
+                            }
+                            if (callSuperLifecycle(activity, "onStop")) {
+                                param.setResult(null);
+                            }
+                        } catch (Throwable t) {
+                            XposedBridge.log(t);
+                        }
+                    }
+                });
+                installed++;
+            } catch (Throwable t) {
+                XposedBridge.log("CopyFen: onStop hook " + name + ": " + t);
+            }
+        }
+        XposedBridge.log("CopyFen: background hooks " + installed);
+    }
+
+    private static boolean callSuperLifecycle(Activity activity, String method) {
+        Class<?> type = activity.getClass().getSuperclass();
+        while (type != null && type != Object.class) {
+            try {
+                java.lang.reflect.Method m = type.getDeclaredMethod(method);
+                m.setAccessible(true);
+                m.invoke(activity);
+                return true;
+            } catch (NoSuchMethodException ignored) {
+                type = type.getSuperclass();
+            } catch (Throwable t) {
+                XposedBridge.log(t);
+                return false;
+            }
+        }
+        return false;
     }
 
     private static void installResumeHook(ClassLoader classLoader) {
