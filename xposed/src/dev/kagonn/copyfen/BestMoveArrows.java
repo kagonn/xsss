@@ -61,6 +61,7 @@ final class BestMoveArrows {
     private static volatile String lastActivity = "-";
     private static volatile boolean boardHookInstalled;
     private static volatile boolean fenHookInstalled;
+    private static volatile int gameOverHooks;
     private static volatile long lastFenPoll;
     private static volatile long lastSettingsPoll;
     private static volatile boolean arrowsEnabled = true;
@@ -102,6 +103,10 @@ final class BestMoveArrows {
     private BestMoveArrows() {
     }
 
+    static void setGameOverHooks(int count) {
+        gameOverHooks = count;
+    }
+
     static void setHookStatus(boolean boardHook, boolean fenHook) {
         boardHookInstalled = boardHook;
         fenHookInstalled = fenHook;
@@ -111,6 +116,7 @@ final class BestMoveArrows {
         String arrow = bestKey != null && bestKey.equals(currentKey) ? bestMove : null;
         return "Hook papan: " + (boardHookInstalled ? "aktif" : "tidak")
                 + "\nHook setFen: " + (fenHookInstalled ? "aktif" : "tidak")
+                + "\nHook selesai: " + gameOverHooks
                 + "\nLayar: " + shortName(lastActivity)
                 + "\nFEN: " + (currentFen == null ? "-" : currentFen)
                 + "\nPanah: " + (arrow == null ? "-" : arrow)

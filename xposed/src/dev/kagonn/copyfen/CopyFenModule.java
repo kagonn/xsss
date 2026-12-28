@@ -132,6 +132,7 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
             }
         }
         XposedBridge.log("CopyFen: game over hooks " + installed);
+        BestMoveArrows.setGameOverHooks(installed);
     }
 
     private static Activity activityOf(Object target) {
