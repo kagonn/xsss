@@ -19,7 +19,7 @@ import java.util.zip.ZipFile;
 import de.robv.android.xposed.XposedBridge;
 
 /**
- * Runs the bundled Stockfish 11 binary as a child process and talks UCI to it.
+ * Runs the bundled Stockfish 15.1 binary as a child process and talks UCI to it.
  * The binary ships as lib/<abi>/libstockfish.so so the installer extracts it
  * into the module's native library directory, which is executable.
  */

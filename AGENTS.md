@@ -5,7 +5,7 @@ deliverables:
 
 1. `dex patch` — smali patch that adds a per-move "FEN" button (merged in PR #1).
 2. `xposed/` — Xposed/LSPosed module `dev.kagonn.copyfen` (no APK re-signing of
-   the game required). Current features: per-move Copy FEN chip, Stockfish 11
+   the game required). Current features: per-move Copy FEN chip, Stockfish 15.1
    best-move arrow on the board, settings dialog.
 
 ## App internals (verified against classes*.dex)
@@ -120,9 +120,16 @@ At runtime the module execs the binary from the module package's
 `android:extractNativeLibs="true"`), with a fallback that extracts
 `lib/<abi>/libstockfish.so` from the module APK into the host app's code cache.
 
-## Building Stockfish 11 for Android
+The bundled engine is Stockfish 15.1, but the loader intentionally keeps the
+stable UCI filename `libstockfish.so`. To replace it manually with any
+Stockfish-compatible UCI engine in MT Manager, replace the matching ABI file
+under `lib/arm64-v8a/` or `lib/armeabi-v7a/`, preserving the filename and
+executable ELF format, then sign and reinstall the APK. No Java code change is
+needed; the module discovers the replacement from its native library directory.
 
-Source: `official-stockfish/Stockfish` tag `sf_11` (no arm64 target; use
+## Building Stockfish 15.1 for Android
+
+Source: `official-stockfish/Stockfish` tag `sf_15.1` (no arm64 target; use
 `ARCH=general-64`). Toolchain: NDK r25c. Required tweaks:
 
 - `EXTRACXXFLAGS="-fno-emulated-tls"`, `EXTRALDFLAGS="-static -fno-emulated-tls"`.

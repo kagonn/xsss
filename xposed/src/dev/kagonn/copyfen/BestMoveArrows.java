@@ -1316,7 +1316,11 @@ final class BestMoveArrows {
                 return;
             }
             try {
-                if (!Settings.arrowsEnabled(appContext)) {
+                // Rendering the arrow and applying the move are independent features.
+                // Do not discard the search when the arrow is hidden but autoplay is on.
+                if (!Settings.arrowsEnabled(appContext)
+                        && !Settings.autoPlay(appContext)
+                        && !Settings.autoPuzzle(appContext)) {
                     continue;
                 }
                 runningKey = request.key;
