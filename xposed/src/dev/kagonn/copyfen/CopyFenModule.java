@@ -110,11 +110,29 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
     }
 
     /**
-     * The game activities clear their clock and mark the game invisible in
-     * onStop, which ends the match as soon as the app goes to the background.
-     * The base class implementation is called instead, so the game keeps going.
+     * Going to the background makes the app mark the game as not visible. The
+     * game state is captured from R0() and the flag is set back afterwards, so
+     * the match keeps running without touching the activity lifecycle itself.
      */
     private static void installBackgroundHooks(ClassLoader classLoader) {
+        try {
+            XposedHelpers.findAndHookMethod(
+                    "com.splendapps.checkmate.activity.GameOnlineActivity", classLoader, "R0",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                BestMoveArrows.setGameState((Activity) param.thisObject,
+                                        param.getResult());
+                            } catch (Throwable t) {
+                                XposedBridge.log(t);
+                            }
+                        }
+                    });
+        } catch (Throwable t) {
+            XposedBridge.log("CopyFen: R0 hook: " + t);
+        }
+
         String[] activities = {
                 "com.splendapps.checkmate.activity.GameOnlineActivity",
                 "com.splendapps.checkmate.activity.GameComputerActivity",
@@ -124,14 +142,11 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
             try {
                 XposedHelpers.findAndHookMethod(name, classLoader, "onStop", new XC_MethodHook() {
                     @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
+                    protected void afterHookedMethod(MethodHookParam param) {
                         Activity activity = (Activity) param.thisObject;
                         try {
-                            if (!Settings.backgroundPlay(activity)) {
-                                return;
-                            }
-                            if (callSuperLifecycle(activity, "onStop")) {
-                                param.setResult(null);
+                            if (Settings.backgroundPlay(activity)) {
+                                BestMoveArrows.keepGameVisible(activity);
                             }
                         } catch (Throwable t) {
                             XposedBridge.log(t);
@@ -144,24 +159,6 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
             }
         }
         XposedBridge.log("CopyFen: background hooks " + installed);
-    }
-
-    private static boolean callSuperLifecycle(Activity activity, String method) {
-        Class<?> type = activity.getClass().getSuperclass();
-        while (type != null && type != Object.class) {
-            try {
-                java.lang.reflect.Method m = type.getDeclaredMethod(method);
-                m.setAccessible(true);
-                m.invoke(activity);
-                return true;
-            } catch (NoSuchMethodException ignored) {
-                type = type.getSuperclass();
-            } catch (Throwable t) {
-                XposedBridge.log(t);
-                return false;
-            }
-        }
-        return false;
     }
 
     private static void installResumeHook(ClassLoader classLoader) {

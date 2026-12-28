@@ -1404,6 +1404,34 @@ final class BestMoveArrows {
     private static final java.util.WeakHashMap<Activity, Object> CONTROLLERS =
             new java.util.WeakHashMap<Activity, Object>();
 
+    private static final java.util.WeakHashMap<Activity, Object> GAME_STATES =
+            new java.util.WeakHashMap<Activity, Object>();
+
+    static void setGameState(Activity activity, Object state) {
+        if (activity == null || state == null) {
+            return;
+        }
+        synchronized (GAME_STATES) {
+            GAME_STATES.put(activity, state);
+        }
+    }
+
+    /** Keeps the game marked as visible after the activity is stopped. */
+    static void keepGameVisible(Activity activity) {
+        Object state;
+        synchronized (GAME_STATES) {
+            state = GAME_STATES.get(activity);
+        }
+        if (state == null) {
+            return;
+        }
+        try {
+            XposedHelpers.callMethod(state, "f", true);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
     static void setController(Activity activity, Object controller) {
         if (activity == null || controller == null) {
             return;
