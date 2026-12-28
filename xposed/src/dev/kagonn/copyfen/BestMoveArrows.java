@@ -72,6 +72,7 @@ final class BestMoveArrows {
     private static volatile Activity restartedFor;
     private static volatile int puzzleRetries;
     private static volatile String lastAction = "-";
+    private static volatile String engineState = "-";
     private static volatile boolean heartbeatRunning;
     private static volatile long heartbeats;
     private static volatile String puzzleScheduledKey;
@@ -128,6 +129,7 @@ final class BestMoveArrows {
                 + "\nAuto: " + (Settings.autoPlay(context) ? "aktif" : "nonaktif")
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName
+                + "\nStatus mesin: " + engineState
                 + "\nAksi: " + lastAction
                 + "\nDetak: " + heartbeats
                 + "\nJeda jalan: " + Settings.minMoveMs(context) + " ms"
@@ -717,10 +719,12 @@ final class BestMoveArrows {
         try {
             engine = engineOf(activity);
         } catch (Throwable t) {
+            engineState = "gagal";
             note("baru: engine " + t);
             return;
         }
         if (engine == null) {
+            engineState = "tanpa engine";
             note("baru: engine kosong");
             return;
         }
@@ -735,10 +739,12 @@ final class BestMoveArrows {
                 note("baru: legal=" + legal);
                 state = legal == 0 ? 99 : 0;
             } catch (Throwable second) {
+                engineState = "gagal";
                 note("baru: c " + second);
                 return;
             }
         }
+        engineState = String.valueOf(state);
         if (state == 0) {
             newGameScheduled = false;
             restartedFor = null;
