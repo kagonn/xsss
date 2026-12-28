@@ -305,7 +305,7 @@ final class Settings {
         ScrollView scroll = new ScrollView(context);
         scroll.addView(box);
 
-        new AlertDialog.Builder(context)
+        final AlertDialog dialog = new AlertDialog.Builder(context)
                 .setTitle("Pengaturan panah")
                 .setView(scroll)
                 .setPositiveButton("Simpan", new DialogInterface.OnClickListener() {
@@ -329,7 +329,29 @@ final class Settings {
                     }
                 })
                 .setNegativeButton("Batal", null)
-                .show();
+                .create();
+
+        final Runnable refresh = new Runnable() {
+            @Override
+            public void run() {
+                diagnostics.setText(BestMoveArrows.diagnostics(context));
+                status.setText("Stockfish 11: " + StockfishEngine.get(context).status());
+                handler.postDelayed(this, 500);
+            }
+        };
+        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(DialogInterface ignored) {
+                handler.post(refresh);
+            }
+        });
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface ignored) {
+                handler.removeCallbacks(refresh);
+            }
+        });
+        dialog.show();
     }
 
     private static String newGameText(int value) {

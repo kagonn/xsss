@@ -33,6 +33,9 @@ deliverables:
 - Engine settings: depth (0 = use `go movetime`, >0 = `go depth`), threads and
   hash. A running search is aborted by position key when the board changes, and
   the settings dialog reports the depth the engine actually reached.
+- The settings dialog refreshes its diagnostics and the Stockfish status every
+  500 ms while it is open, so FEN, arrow, engine state, last action and the
+  heartbeat counter are live.
 - Settings overlay: a small sliders icon is a real floating view added to the
   decor view of every app window (activity, dialogs, result panels), found via
   WindowManagerGlobal.mViews and synced every second, so it stays tappable even
