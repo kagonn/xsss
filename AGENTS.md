@@ -50,7 +50,9 @@ deliverables:
   `w12.m.b[w12.l]` (UCI) and played with the normal auto-play path instead of
   calling `I0()`/`P0()`.
 - Restart falls back to pressing the app's own "Permainan Baru" / "Main Ulang"
-  button when `u()` cannot be called.
+  button when `u()` cannot be called, then a watchdog presses "Lanjutkan" /
+  "Teruskan" / "Continue" for up to 12 s because the app asks to continue after
+  a restart.
 - A 500 ms handler heartbeat (started when a game board appears) refreshes the
   settings, polls the FEN and runs the auto features, so nothing depends on the
   board being redrawn. PuzzlesActivity has no `o0()`, so the FEN falls back to

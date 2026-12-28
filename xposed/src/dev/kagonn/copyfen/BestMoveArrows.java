@@ -578,6 +578,7 @@ final class BestMoveArrows {
     }
 
     private static volatile int restartAttempts;
+    private static volatile boolean continueWatching;
 
     private static void scheduleRestart(final Activity activity) {
         if (newGameScheduled || activity == restartedFor) {
@@ -616,12 +617,15 @@ final class BestMoveArrows {
         }
     }
 
+    private static final String[] CONTINUE_LABELS = {"Lanjutkan", "Teruskan", "Continue"};
+
     /** Restarts through the activity method, else through the app's own buttons. */
     private static boolean tryRestart(Activity activity) {
         if (restartAttempts == 0) {
             try {
                 call(activity, "u");
                 note("permainan baru dijalankan");
+                armContinueWatchdog();
                 return true;
             } catch (Throwable t) {
                 note("baru: u " + t.getClass().getSimpleName());
@@ -629,11 +633,57 @@ final class BestMoveArrows {
         }
         if (clickTextEverywhere(activity, "Permainan Baru")) {
             note("tombol permainan baru");
+            armContinueWatchdog();
             return true;
         }
         if (clickTextEverywhere(activity, "Main Ulang")) {
             note("tombol main ulang");
+            armContinueWatchdog();
             return true;
+        }
+        return false;
+    }
+
+    /** The app asks to continue after a restart; press that button too. */
+    private static void armContinueWatchdog() {
+        if (continueWatching) {
+            return;
+        }
+        continueWatching = true;
+        MAIN.post(new ContinueTask());
+    }
+
+    private static final class ContinueTask implements Runnable {
+        private int attempts;
+        private int clicks;
+
+        @Override
+        public void run() {
+            attempts++;
+            for (String label : CONTINUE_LABELS) {
+                if (clickTextInAllWindows(label)) {
+                    note("lanjutkan: " + label);
+                    clicks++;
+                    break;
+                }
+            }
+            if (clicks >= 3 || attempts >= 40) {
+                continueWatching = false;
+                return;
+            }
+            MAIN.postDelayed(this, 300);
+        }
+    }
+
+    private static boolean clickTextInAllWindows(String text) {
+        for (Object viewRoot : rootViews()) {
+            try {
+                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
+                if (view instanceof View && clickText((View) view, text)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
         }
         return false;
     }
@@ -646,22 +696,7 @@ final class BestMoveArrows {
             }
         } catch (Throwable ignored) {
         }
-        try {
-            Class<?> global = Class.forName("android.view.WindowManagerGlobal");
-            Object instance = global.getMethod("getInstance").invoke(null);
-            java.lang.reflect.Field views = global.getDeclaredField("mViews");
-            views.setAccessible(true);
-            Object value = views.get(instance);
-            if (value instanceof java.util.List) {
-                for (Object view : (java.util.List<?>) value) {
-                    if (view instanceof View && clickText((View) view, text)) {
-                        return true;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return false;
+        return clickTextInAllWindows(text);
     }
 
     private static void tick(Activity activity, View board) {
