@@ -36,6 +36,12 @@ deliverables:
 - The icon follows every resumed activity (Activity.onResume hook), so it is
   present on screens without a board such as matchmaking and the continue panel;
   it is skipped inside its own settings dialog.
+- `t00.v()` returns 1 when White is mated? No: 1 = White wins, -1 = Black wins
+  (r() is white to move), 99 = draw. The user colour comes from `board.h`
+  (user type) compared with the static a/b fields.
+- The diagnostics show the last result (Menang/Kalah/Seri from the state, or the
+  wording of the result panel) and the final FEN, so an early restart can be
+  checked against the position.
 - The settings dialog refreshes its diagnostics and the Stockfish status every
   500 ms while it is open, so FEN, arrow, engine state, last action and the
   heartbeat counter are live.

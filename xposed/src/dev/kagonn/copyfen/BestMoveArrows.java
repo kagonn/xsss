@@ -73,6 +73,8 @@ final class BestMoveArrows {
     private static volatile int puzzleRetries;
     private static volatile String lastAction = "-";
     private static volatile String engineState = "-";
+    private static volatile String lastResult = "-";
+    private static volatile String lastResultFen = "-";
     private static volatile boolean heartbeatRunning;
     private static volatile long heartbeats;
     private static volatile String puzzleScheduledKey;
@@ -130,6 +132,8 @@ final class BestMoveArrows {
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName
                 + "\nStatus mesin: " + engineState
+                + "\nHasil terakhir: " + lastResult
+                + "\nFEN akhir: " + lastResultFen
                 + "\nAksi: " + lastAction
                 + "\nDetak: " + heartbeats
                 + "\nJeda jalan: " + Settings.minMoveMs(context) + " ms"
@@ -658,6 +662,7 @@ final class BestMoveArrows {
 
     /** Restarts through the activity method, else through the app's own buttons. */
     private static boolean tryRestart(Activity activity) {
+        captureResultPanel();
         if (restartAttempts == 0) {
             try {
                 call(activity, "u");
@@ -716,6 +721,104 @@ final class BestMoveArrows {
             }
             MAIN.postDelayed(this, 400);
         }
+    }
+
+    /** Result of the finished game, from the state: 1 white wins, -1 black wins, 99 draw. */
+    private static void recordResult(View board, int state) {
+        lastResultFen = currentFen == null ? "-" : currentFen;
+        Boolean userIsWhite = userIsWhite(board);
+        if (state == 99) {
+            lastResult = "Seri";
+        } else if (state == 1 || state == -1) {
+            boolean whiteWins = state == 1;
+            if (userIsWhite == null) {
+                lastResult = whiteWins ? "Putih menang (skakmat)" : "Hitam menang (skakmat)";
+            } else if (userIsWhite == whiteWins) {
+                lastResult = "Menang (skakmat)";
+            } else {
+                lastResult = "Kalah (skakmat)";
+            }
+        } else {
+            lastResult = "selesai (" + state + ")";
+        }
+    }
+
+    /** Colour the user plays in the current game, null when it cannot be read. */
+    private static Boolean userIsWhite(View board) {
+        try {
+            Object userType = XposedHelpers.getObjectField(board, "h");
+            if (userType == null) {
+                return null;
+            }
+            Class<?> type = userType.getClass();
+            Object white = XposedHelpers.getStaticObjectField(type, "a");
+            Object black = XposedHelpers.getStaticObjectField(type, "b");
+            if (userType == white) {
+                return Boolean.TRUE;
+            }
+            if (userType == black) {
+                return Boolean.FALSE;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /** Takes the wording of the result panel, which knows resigns and time outs. */
+    private static void captureResultPanel() {
+        String text = findResultText();
+        if (text != null) {
+            lastResult = text;
+        }
+    }
+
+    private static String findResultText() {
+        String best = null;
+        for (Object viewRoot : rootViews()) {
+            try {
+                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
+                String found = findResultText((View) view);
+                if (found != null) {
+                    if (found.toLowerCase().contains("anda")) {
+                        return found;
+                    }
+                    if (best == null) {
+                        best = found;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return best;
+    }
+
+    private static String findResultText(View root) {
+        if (root == null) {
+            return null;
+        }
+        if (root instanceof android.widget.TextView) {
+            CharSequence label = ((android.widget.TextView) root).getText();
+            String text = label == null ? "" : label.toString().trim();
+            if (!text.isEmpty() && text.length() <= 80) {
+                String lower = text.toLowerCase();
+                if (lower.contains("menang") || lower.contains("kalah")
+                        || lower.contains("seri") || lower.contains("remis")
+                        || lower.contains("draw") || lower.contains("win")
+                        || lower.contains("lose")) {
+                    return text;
+                }
+            }
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                String found = findResultText(group.getChildAt(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static boolean clickTextInAllWindows(String text) {
@@ -861,6 +964,7 @@ final class BestMoveArrows {
             return;
         }
         note("status=" + state);
+        recordResult(board, state);
         scheduleRestart(activity);
     }
 
