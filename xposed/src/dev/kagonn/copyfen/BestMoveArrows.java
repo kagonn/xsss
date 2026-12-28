@@ -186,6 +186,7 @@ final class BestMoveArrows {
 
         ensureOverlay(activity, board);
 
+        ensureOverlay(activity, board);
         if (autoNewGame) {
             maybeAutoNewGame(activity, board);
         }
@@ -215,21 +216,60 @@ final class BestMoveArrows {
     private static final int OVERLAY_ID = 0x00F3F3F5;
     private static final float OVERLAY_SIZE_DP = 38f;
 
-    private static WeakReference<ViewGroup> overlayRoot;
-
     /** Adds the draggable settings icon on top of the activity window. */
+    private static volatile long lastOverlaySync;
+
+    /**
+     * Keeps the settings icon on top of every window of the app, including the
+     * game over panel and the settings dialog itself.
+     */
     static void ensureOverlay(final Activity activity, final View board) {
-        ViewGroup root;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastOverlaySync < 1000) {
+            return;
+        }
+        lastOverlaySync = now;
+        ViewGroup decor = null;
         try {
-            root = (ViewGroup) activity.getWindow().getDecorView();
-        } catch (Throwable t) {
+            decor = (ViewGroup) activity.getWindow().getDecorView();
+        } catch (Throwable ignored) {
+        }
+        attachIcon(activity, decor, board);
+        for (Object viewRoot : rootViews()) {
+            try {
+                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
+                if (view instanceof ViewGroup && view != decor) {
+                    attachIcon(activity, (ViewGroup) view, board);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static java.util.List<?> rootViews() {
+        try {
+            Class<?> global = Class.forName("android.view.WindowManagerGlobal");
+            Object instance = global.getMethod("getInstance").invoke(null);
+            java.lang.reflect.Field views = global.getDeclaredField("mViews");
+            views.setAccessible(true);
+            Object value = views.get(instance);
+            if (value instanceof java.util.List) {
+                return (java.util.List<?>) value;
+            }
+        } catch (Throwable ignored) {
+        }
+        return java.util.Collections.emptyList();
+    }
+
+    private static void attachIcon(final Activity activity, final ViewGroup root, final View board) {
+        if (root == null || root.getChildCount() == 0) {
             return;
         }
-        if (root == null) {
-            return;
-        }
-        ViewGroup cached = overlayRoot == null ? null : overlayRoot.get();
-        if (cached == root) {
+        try {
+            if (root.findViewById(OVERLAY_ID) != null) {
+                return;
+            }
+        } catch (Throwable ignored) {
             return;
         }
         final float density = activity.getResources().getDisplayMetrics().density;
@@ -275,17 +315,42 @@ final class BestMoveArrows {
         try {
             root.addView(icon);
         } catch (Throwable t) {
-            XposedBridge.log(t);
             return;
         }
-        overlayRoot = new WeakReference<ViewGroup>(root);
         final View added = icon;
         icon.post(new Runnable() {
             @Override
             public void run() {
-                positionOverlay(activity, (ViewGroup) added.getParent(), added, board, size);
+                positionOverlay(activity, root, added, board, size);
             }
         });
+    }
+
+    /** Moves every attached icon to the saved position. */
+    private static void repositionAll(Activity activity) {
+        float fractionX = Settings.overlayX(activity);
+        float fractionY = Settings.overlayY(activity);
+        if (fractionX < 0f || fractionY < 0f) {
+            return;
+        }
+        for (Object viewRoot : rootViews()) {
+            try {
+                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
+                if (!(view instanceof ViewGroup)) {
+                    continue;
+                }
+                ViewGroup root = (ViewGroup) view;
+                View icon = root.findViewById(OVERLAY_ID);
+                if (icon == null) {
+                    continue;
+                }
+                icon.setX(Math.max(0f,
+                        Math.min(fractionX * root.getWidth(), root.getWidth() - icon.getWidth())));
+                icon.setY(Math.max(0f,
+                        Math.min(fractionY * root.getHeight(), root.getHeight() - icon.getHeight())));
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static void positionOverlay(Activity activity, ViewGroup root, View icon,
@@ -363,6 +428,7 @@ final class BestMoveArrows {
                         Settings.setOverlayPosition(activity,
                                 view.getX() / Math.max(1, root.getWidth()),
                                 view.getY() / Math.max(1, root.getHeight()));
+                        repositionAll(activity);
                     } else {
                         Settings.showDialog(activity);
                     }
@@ -605,6 +671,7 @@ final class BestMoveArrows {
         if (arrowsEnabled || autoPlay || autoPuzzle) {
             setPosition(activity, currentFenOf(activity));
         }
+        ensureOverlay(activity, board);
         if (autoNewGame) {
             maybeAutoNewGame(activity, board);
         }

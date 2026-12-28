@@ -34,8 +34,10 @@ deliverables:
   hash. A running search is aborted by position key when the board changes, and
   the settings dialog reports the depth the engine actually reached.
 - Settings overlay: a small sliders icon is a real floating view added to the
-  activity's decor view (above every other view), so it can be dragged anywhere
-  and stays on top. A tap opens the settings dialog, a drag moves it and saves
+  decor view of every app window (activity, dialogs, result panels), found via
+  WindowManagerGlobal.mViews and synced every second, so it stays tappable even
+  when the game over panel is open. It can be dragged anywhere and the position
+  is shared by all copies. A tap opens the settings dialog, a drag moves it and saves
   the position as a fraction of the window in prefs (`overlay_x`, `overlay_y`).
 - Reflecting on the big activity classes (GameOnlineActivity and friends) throws
   NoClassDefFoundError: resolving every declared member fails there. Never call
