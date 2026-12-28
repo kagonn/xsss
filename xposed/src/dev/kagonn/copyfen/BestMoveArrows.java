@@ -139,6 +139,7 @@ final class BestMoveArrows {
                 + "\nJeda jalan: " + Settings.minMoveMs(context) + " ms"
                 + "\nAuto permainan baru: "
                 + (Settings.autoNewGame(context) ? "aktif" : "nonaktif")
+                + "\nSuara latar: " + (Settings.backgroundSound(context) ? "aktif" : "nonaktif")
                 + "\nLatar belakang: " + (Settings.backgroundPlay(context) ? "aktif" : "nonaktif")
                 + "\nPuzzle otomatis: "
                 + (Settings.autoPuzzle(context) ? "aktif" : "nonaktif")
@@ -227,6 +228,9 @@ final class BestMoveArrows {
     private static volatile long lastOverlaySync;
     private static volatile WeakReference<Activity> currentActivityRef;
     private static volatile boolean overlaySyncRunning;
+    private static volatile boolean appForeground;
+    private static java.lang.reflect.Method soundMethod;
+    private static Object moveSound;
 
     /**
      * Keeps the settings icon on top of every window of the app, including the
@@ -238,7 +242,33 @@ final class BestMoveArrows {
             return;
         }
         currentActivityRef = new WeakReference<Activity>(activity);
+        appForeground = true;
         startOverlaySync();
+    }
+
+    static void setAppPaused(Activity activity) {
+        Activity current = currentActivityRef == null ? null : currentActivityRef.get();
+        if (current == null || current == activity) {
+            appForeground = false;
+        }
+    }
+
+    /** Plays the app's own move sound, for moves that happen in the background. */
+    private static void playMoveSound(Activity activity) {
+        try {
+            ClassLoader loader = activity.getClass().getClassLoader();
+            if (soundMethod == null || moveSound == null) {
+                Class<?> base = XposedHelpers.findClass("uw", loader);
+                Class<?> sound = XposedHelpers.findClass("p81", loader);
+                java.lang.reflect.Method method = base.getDeclaredMethod("x0", sound);
+                method.setAccessible(true);
+                soundMethod = method;
+                moveSound = XposedHelpers.getStaticObjectField(sound, "d");
+            }
+            soundMethod.invoke(activity, moveSound);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
     }
 
     private static final Runnable OVERLAY_SYNC = new Runnable() {
@@ -1237,6 +1267,9 @@ final class BestMoveArrows {
         currentFen = fen;
         currentKey = key;
         positionSetAt = SystemClock.uptimeMillis();
+        if (!appForeground && Settings.backgroundSound(activity)) {
+            playMoveSound(activity);
+        }
         scheduledKey = null;
         request(activity, key, fen);
     }

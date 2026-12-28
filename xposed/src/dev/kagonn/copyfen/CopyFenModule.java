@@ -174,6 +174,17 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
                             }
                         }
                     });
+            XposedHelpers.findAndHookMethod("android.app.Activity", classLoader, "onPause",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                BestMoveArrows.setAppPaused((Activity) param.thisObject);
+                            } catch (Throwable t) {
+                                XposedBridge.log(t);
+                            }
+                        }
+                    });
             XposedBridge.log("CopyFen: resume hook installed");
         } catch (Throwable t) {
             XposedBridge.log("CopyFen: resume hook not installed: " + t);

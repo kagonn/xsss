@@ -47,6 +47,10 @@ deliverables:
 - The diagnostics show the last result (Menang/Kalah/Seri from the state, or the
   wording of the result panel) and the final FEN, so an early restart can be
   checked against the position.
+- Move sounds come from `q81` (SoundPool) through `uw.x0(p81)`; nothing checks
+  the foreground there, so they keep playing in the background while the process
+  lives. The optional "Bunyikan langkah saat di latar belakang" setting makes the
+  module call `uw.x0(p81.d)` itself when a position changes in the background.
 - The settings dialog refreshes its diagnostics and the Stockfish status every
   500 ms while it is open, so FEN, arrow, engine state, last action and the
   heartbeat counter are live.

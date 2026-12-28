@@ -27,6 +27,7 @@ final class Settings {
     private static final String KEY_NEW_GAME_DELAY = "new_game_delay_ms";
     private static final String KEY_AUTO_PUZZLE = "auto_puzzle";
     private static final String KEY_BACKGROUND = "background_play";
+    private static final String KEY_BACKGROUND_SOUND = "background_sound";
     private static final String KEY_THINK_MS = "think_ms";
     private static final String KEY_DEPTH = "depth";
     private static final String KEY_THREADS = "threads";
@@ -88,6 +89,10 @@ final class Settings {
 
     static boolean backgroundPlay(Context context) {
         return prefs(context).getBoolean(KEY_BACKGROUND, true);
+    }
+
+    static boolean backgroundSound(Context context) {
+        return prefs(context).getBoolean(KEY_BACKGROUND_SOUND, false);
     }
 
     /** Minimum time between a new position and the automatic move, 0 = off. */
@@ -184,6 +189,11 @@ final class Settings {
         background.setText("Lanjut bertanding saat aplikasi di latar belakang");
         background.setChecked(backgroundPlay(context));
         box.addView(background);
+
+        final CheckBox backgroundSound = new CheckBox(context);
+        backgroundSound.setText("Bunyikan langkah saat di latar belakang");
+        backgroundSound.setChecked(backgroundSound(context));
+        box.addView(backgroundSound);
 
         final TextView thinkLabel = new TextView(context);
         thinkLabel.setText("Waktu pikir: " + thinkMs(context) + " ms");
@@ -331,6 +341,7 @@ final class Settings {
                                         newGameDelay.getProgress() * NEW_GAME_DELAY_STEP_MS)
                                 .putBoolean(KEY_AUTO_PUZZLE, autoPuzzle.isChecked())
                                 .putBoolean(KEY_BACKGROUND, background.isChecked())
+                                .putBoolean(KEY_BACKGROUND_SOUND, backgroundSound.isChecked())
                                 .putInt(KEY_THINK_MS, MIN_THINK_MS + think.getProgress() * 100)
                                 .putInt(KEY_DEPTH, depth.getProgress())
                                 .putInt(KEY_THREADS, threads.getProgress() + 1)
