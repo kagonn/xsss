@@ -369,6 +369,88 @@ final class BestMoveArrows {
         }
     }
 
+    /**
+     * Calls an app method with plain reflection. XposedHelpers.callMethod runs
+     * from the boot class loader and throws NoClassDefFoundError when the
+     * method returns an app class such as t00 or nz1.
+     */
+    private static Object call(Object target, String name, Object... args) throws Exception {
+        if (target == null) {
+            return null;
+        }
+        Class<?> type = target.getClass();
+        while (type != null && type != Object.class) {
+            for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
+                if (!method.getName().equals(name)
+                        || method.getParameterTypes().length != args.length) {
+                    continue;
+                }
+                if (!fits(method.getParameterTypes(), args)) {
+                    continue;
+                }
+                method.setAccessible(true);
+                return method.invoke(target, args);
+            }
+            type = type.getSuperclass();
+        }
+        throw new NoSuchMethodException(name);
+    }
+
+    private static boolean fits(Class<?>[] types, Object[] args) {
+        for (int i = 0; i < types.length; i++) {
+            Class<?> type = types[i];
+            Object arg = args[i];
+            if (arg == null) {
+                if (type.isPrimitive()) {
+                    return false;
+                }
+                continue;
+            }
+            if (type.isPrimitive()) {
+                if (type == int.class && !(arg instanceof Integer)) return false;
+                if (type == boolean.class && !(arg instanceof Boolean)) return false;
+                if (type == long.class && !(arg instanceof Long)) return false;
+                if (type == char.class && !(arg instanceof Character)) return false;
+                if (type == float.class && !(arg instanceof Float)) return false;
+                if (type == double.class && !(arg instanceof Double)) return false;
+                if (type == byte.class && !(arg instanceof Byte)) return false;
+                if (type == short.class && !(arg instanceof Short)) return false;
+            } else if (!type.isInstance(arg)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The live engine of an activity, with fallbacks for odd activities. */
+    private static Object engineOf(Activity activity) {
+        try {
+            Object engine = call(activity, "o0");
+            if (engine != null) {
+                return engine;
+            }
+        } catch (Throwable ignored) {
+        }
+        Object controller = controllerOf(activity);
+        if (controller != null) {
+            try {
+                Object engine = call(controller, "g");
+                if (engine != null) {
+                    return engine;
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                Object game = XposedHelpers.getObjectField(controller, "d");
+                if (game != null) {
+                    return XposedHelpers.getObjectField(game, "j");
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
     private static void note(String action) {
         lastAction = action;
     }
@@ -380,15 +462,17 @@ final class BestMoveArrows {
         @Override
         public void run() {
             heartbeatRunning = false;
-            View board = boardRef.get();
             Activity activity = activityRef.get();
-            if (board == null || activity == null || !board.isAttachedToWindow()) {
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
                 return;
             }
-            try {
-                tick(activity, board);
-            } catch (Throwable t) {
-                XposedBridge.log(t);
+            View board = boardRef.get();
+            if (board != null && board.isAttachedToWindow()) {
+                try {
+                    tick(activity, board);
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
             }
             startHeartbeat();
         }
@@ -431,7 +515,7 @@ final class BestMoveArrows {
             @Override
             public void run() {
                 try {
-                    XposedHelpers.callMethod(activity, "u");
+                    call(activity, "u");
                     note("permainan baru dijalankan");
                 } catch (Throwable t) {
                     XposedBridge.log(t);
@@ -478,7 +562,7 @@ final class BestMoveArrows {
         }
         Object engine;
         try {
-            engine = XposedHelpers.callMethod(activity, "o0");
+            engine = engineOf(activity);
         } catch (Throwable t) {
             note("baru: o0 " + t.getClass().getSimpleName());
             return;
@@ -489,11 +573,11 @@ final class BestMoveArrows {
         }
         int state;
         try {
-            state = (Integer) XposedHelpers.callMethod(engine, "v");
+            state = ((Number) call(engine, "v")).intValue();
         } catch (Throwable t) {
             note("baru: v " + t.getClass().getSimpleName());
             try {
-                XposedHelpers.callMethod(engine, "b");
+                call(engine, "b");
                 int legal = XposedHelpers.getIntField(engine, "c");
                 note("baru: legal=" + legal);
                 state = legal == 0 ? 99 : 0;
@@ -533,7 +617,7 @@ final class BestMoveArrows {
                     return;
                 }
                 try {
-                    Object move = XposedHelpers.callMethod(target, "I0");
+                    Object move = call(target, "I0");
                     if (move == null) {
                         note("puzzle: solusi kosong");
                         puzzleScheduledKey = null;
@@ -544,7 +628,7 @@ final class BestMoveArrows {
                         return;
                     }
                     puzzleRetries = 0;
-                    XposedHelpers.callMethod(target, "P0", move);
+                    call(target, "P0", move);
                     note("puzzle: langkah dimainkan");
                 } catch (Throwable t) {
                     XposedBridge.log(t);
@@ -955,9 +1039,9 @@ final class BestMoveArrows {
 
     private static String currentFenOf(Activity activity) {
         try {
-            Object game = XposedHelpers.callMethod(activity, "o0");
+            Object game = engineOf(activity);
             if (game != null) {
-                Object fen = XposedHelpers.callMethod(game, "h");
+                Object fen = call(game, "h");
                 if (fen instanceof String) {
                     return (String) fen;
                 }
@@ -967,7 +1051,7 @@ final class BestMoveArrows {
         Object controller = controllerOf(activity);
         if (controller != null) {
             try {
-                Object fen = XposedHelpers.callMethod(controller, "h");
+                Object fen = call(controller, "h");
                 if (fen instanceof String) {
                     return (String) fen;
                 }
