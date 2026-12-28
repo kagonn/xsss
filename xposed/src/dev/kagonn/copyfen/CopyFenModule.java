@@ -102,8 +102,33 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
         }
 
         installGameOverHooks(lp.classLoader);
+        installControllerHook(lp.classLoader);
 
         BestMoveArrows.setHookStatus(boardHook, fenHook);
+    }
+
+    private static void installControllerHook(ClassLoader classLoader) {
+        try {
+            Class<?> controller = XposedHelpers.findClass("pz1", classLoader);
+            XposedBridge.hookAllConstructors(controller, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        for (Object arg : param.args) {
+                            if (arg instanceof Activity) {
+                                BestMoveArrows.setController((Activity) arg, param.thisObject);
+                                break;
+                            }
+                        }
+                    } catch (Throwable t) {
+                        XposedBridge.log(t);
+                    }
+                }
+            });
+            XposedBridge.log("CopyFen: controller hook installed");
+        } catch (Throwable t) {
+            XposedBridge.log("CopyFen: controller hook not installed: " + t);
+        }
     }
 
     private static void installGameOverHooks(ClassLoader classLoader) {

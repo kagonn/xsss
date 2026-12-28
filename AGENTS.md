@@ -37,9 +37,15 @@ deliverables:
   activity's decor view (above every other view), so it can be dragged anywhere
   and stays on top. A tap opens the settings dialog, a drag moves it and saves
   the position as a fraction of the window in prefs (`overlay_x`, `overlay_y`).
-- App methods that return app classes (o0 -> t00, I0 -> nz1) must be called with
-  plain reflection from the module class; `XposedHelpers.callMethod` runs from
-  the boot class loader and throws NoClassDefFoundError for those return types.
+- Reflecting on the big activity classes (GameOnlineActivity and friends) throws
+  NoClassDefFoundError: resolving every declared member fails there. Never call
+  methods on those activities; read state through the `pz1` controller, which is
+  captured by hooking all `pz1` constructors, then `pz1.d.j` for the engine.
+- The puzzle solution is read from `PuzzlesActivity.e0` (LiveData) ->
+  `w12.m.b[w12.l]` (UCI) and played with the normal auto-play path instead of
+  calling `I0()`/`P0()`.
+- Restart falls back to pressing the app's own "Permainan Baru" / "Main Ulang"
+  button when `u()` cannot be called.
 - A 500 ms handler heartbeat (started when a game board appears) refreshes the
   settings, polls the FEN and runs the auto features, so nothing depends on the
   board being redrawn. PuzzlesActivity has no `o0()`, so the FEN falls back to

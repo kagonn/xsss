@@ -430,15 +430,18 @@ final class BestMoveArrows {
 
     /** The live engine of an activity, with fallbacks for odd activities. */
     private static Object engineOf(Activity activity) {
-        try {
-            Object engine = call(activity, "o0");
-            if (engine != null) {
-                return engine;
-            }
-        } catch (Throwable ignored) {
-        }
         Object controller = controllerOf(activity);
         if (controller != null) {
+            try {
+                Object game = XposedHelpers.getObjectField(controller, "d");
+                if (game != null) {
+                    Object engine = XposedHelpers.getObjectField(game, "j");
+                    if (engine != null) {
+                        return engine;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
             try {
                 Object engine = call(controller, "g");
                 if (engine != null) {
@@ -446,15 +449,12 @@ final class BestMoveArrows {
                 }
             } catch (Throwable ignored) {
             }
-            try {
-                Object game = XposedHelpers.getObjectField(controller, "d");
-                if (game != null) {
-                    return XposedHelpers.getObjectField(game, "j");
-                }
-            } catch (Throwable ignored) {
-            }
         }
-        return null;
+        try {
+            return call(activity, "o0");
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static void note(String action) {
@@ -520,12 +520,23 @@ final class BestMoveArrows {
         Runnable restart = new Runnable() {
             @Override
             public void run() {
+                boolean restarted = false;
                 try {
                     call(activity, "u");
+                    restarted = true;
                     note("permainan baru dijalankan");
                 } catch (Throwable t) {
-                    XposedBridge.log(t);
-                    note("permainan baru gagal");
+                    note("baru: u " + t);
+                }
+                if (!restarted) {
+                    View root = activity.getWindow().getDecorView();
+                    if (clickText(root, "Permainan Baru")) {
+                        note("tombol permainan baru");
+                    } else if (clickText(root, "Main Ulang")) {
+                        note("tombol main ulang");
+                    } else {
+                        note("permainan baru gagal");
+                    }
                 }
                 newGameScheduled = false;
             }
@@ -560,6 +571,28 @@ final class BestMoveArrows {
         }
     }
 
+    private static boolean clickText(View root, String text) {
+        if (root == null) {
+            return false;
+        }
+        if (root instanceof android.widget.TextView) {
+            CharSequence label = ((android.widget.TextView) root).getText();
+            if (label != null && text.equalsIgnoreCase(label.toString().trim())
+                    && root.isShown() && root.isEnabled()) {
+                return root.performClick();
+            }
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (clickText(group.getChildAt(i), text)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static void maybeAutoNewGame(Activity activity, View board) {
         String name = activity.getClass().getName();
         if (!name.endsWith("GameComputerActivity") && !name.endsWith("GameGuestActivity")
@@ -570,7 +603,7 @@ final class BestMoveArrows {
         try {
             engine = engineOf(activity);
         } catch (Throwable t) {
-            note("baru: o0 " + t.getClass().getSimpleName());
+            note("baru: engine " + t);
             return;
         }
         if (engine == null) {
@@ -579,24 +612,25 @@ final class BestMoveArrows {
         }
         int state;
         try {
-            state = ((Number) call(engine, "v")).intValue();
+            state = ((Number) XposedHelpers.callMethod(engine, "v")).intValue();
         } catch (Throwable t) {
-            note("baru: v " + t.getClass().getSimpleName());
+            note("baru: v " + t);
             try {
-                call(engine, "b");
+                XposedHelpers.callMethod(engine, "b");
                 int legal = XposedHelpers.getIntField(engine, "c");
                 note("baru: legal=" + legal);
                 state = legal == 0 ? 99 : 0;
-            } catch (Throwable ignored) {
+            } catch (Throwable second) {
+                note("baru: c " + second);
                 return;
             }
         }
-        note("status=" + state);
         if (state == 0) {
             newGameScheduled = false;
             restartedFor = null;
             return;
         }
+        note("status=" + state);
         scheduleRestart(activity);
     }
 
@@ -615,6 +649,7 @@ final class BestMoveArrows {
         puzzleScheduledKey = key;
         puzzleRetries = 0;
         final Activity target = activity;
+        final View targetBoard = board;
         long delay = Settings.minMoveMs(activity);
         board.postDelayed(new Runnable() {
             @Override
@@ -622,29 +657,54 @@ final class BestMoveArrows {
                 if (!key.equals(currentKey)) {
                     return;
                 }
-                try {
-                    Object move = call(target, "I0");
-                    if (move == null) {
-                        note("puzzle: solusi kosong");
-                        puzzleScheduledKey = null;
-                        if (puzzleRetries < 6) {
-                            puzzleRetries++;
-                            board.postDelayed(this, 700);
-                        }
-                        return;
+                String uci = puzzleSolution(target);
+                if (uci == null) {
+                    puzzleScheduledKey = null;
+                    if (puzzleRetries < 6) {
+                        puzzleRetries++;
+                        targetBoard.postDelayed(this, 700);
                     }
-                    puzzleRetries = 0;
-                    call(target, "P0", move);
-                    note("puzzle: langkah dimainkan");
-                } catch (Throwable t) {
-                    XposedBridge.log(t);
-                    note("puzzle: error " + t.getClass().getSimpleName());
+                    return;
                 }
+                puzzleRetries = 0;
+                applyMove(targetBoard, uci);
+                note("puzzle: " + uci);
             }
         }, delay);
     }
 
-    /** Runs an analysis for the current position right away (blocking). */
+    /** Next solution move of the puzzle shown in a PuzzlesActivity, as UCI. */
+    private static String puzzleSolution(Activity activity) {
+        try {
+            Object live = XposedHelpers.getObjectField(activity, "e0");
+            Object state = live == null ? null : XposedHelpers.callMethod(live, "getValue");
+            if (state == null) {
+                note("puzzle: state kosong");
+                return null;
+            }
+            Object solution = XposedHelpers.getObjectField(state, "m");
+            if (solution == null) {
+                note("puzzle: tanpa solusi");
+                return null;
+            }
+            Object moves = XposedHelpers.getObjectField(solution, "b");
+            int index = XposedHelpers.getIntField(state, "l");
+            if (!(moves instanceof java.util.List)) {
+                return null;
+            }
+            java.util.List<?> list = (java.util.List<?>) moves;
+            if (index < 0 || index >= list.size()) {
+                note("puzzle: selesai");
+                return null;
+            }
+            Object uci = list.get(index);
+            return uci instanceof String ? (String) uci : null;
+        } catch (Throwable t) {
+            note("puzzle: " + t);
+            return null;
+        }
+    }
+
     static String analyzeNow(Context context) {
         String fen = currentFen;
         String key = currentKey;
@@ -1005,39 +1065,34 @@ final class BestMoveArrows {
         return false;
     }
 
-    private static final Map<String, java.lang.reflect.Field> CONTROLLERS =
-            new java.util.HashMap<String, java.lang.reflect.Field>();
+    private static final String[] CONTROLLER_FIELDS = {"e0", "c0", "d0", "b0", "f0"};
+    private static final java.util.WeakHashMap<Activity, Object> CONTROLLERS =
+            new java.util.WeakHashMap<Activity, Object>();
 
-    /** The game controller (pz1) held by an activity, needed where o0() is empty. */
-    private static Object controllerOf(Activity activity) {
-        Class<?> type = activity.getClass();
-        String name = type.getName();
+    static void setController(Activity activity, Object controller) {
+        if (activity == null || controller == null) {
+            return;
+        }
         synchronized (CONTROLLERS) {
-            java.lang.reflect.Field cached = CONTROLLERS.get(name);
-            if (cached != null) {
-                try {
-                    return cached.get(activity);
-                } catch (Throwable ignored) {
-                    return null;
-                }
+            CONTROLLERS.put(activity, controller);
+        }
+    }
+
+    /** The game controller (pz1) held by an activity, by known field name. */
+    private static Object controllerOf(Activity activity) {
+        synchronized (CONTROLLERS) {
+            Object known = CONTROLLERS.get(activity);
+            if (known != null) {
+                return known;
             }
         }
-        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
-            for (java.lang.reflect.Field field : c.getDeclaredFields()) {
-                if (!field.getType().getName().endsWith("pz1")) {
-                    continue;
+        for (String name : CONTROLLER_FIELDS) {
+            try {
+                Object value = XposedHelpers.getObjectField(activity, name);
+                if (value != null && value.getClass().getName().endsWith("pz1")) {
+                    return value;
                 }
-                try {
-                    field.setAccessible(true);
-                    Object value = field.get(activity);
-                    if (value != null) {
-                        synchronized (CONTROLLERS) {
-                            CONTROLLERS.put(name, field);
-                        }
-                        return value;
-                    }
-                } catch (Throwable ignored) {
-                }
+            } catch (Throwable ignored) {
             }
         }
         return null;

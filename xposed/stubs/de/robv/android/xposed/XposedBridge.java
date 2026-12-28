@@ -15,4 +15,9 @@ public final class XposedBridge {
     public static int getXposedVersion() {
         return 0;
     }
+
+    public static java.util.Set<XC_MethodHook.Unhook> hookAllConstructors(
+            Class<?> hookClass, XC_MethodHook callback) {
+        return new java.util.HashSet<XC_MethodHook.Unhook>();
+    }
 }
