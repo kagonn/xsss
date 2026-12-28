@@ -692,23 +692,29 @@ final class BestMoveArrows {
 
     private static final class ContinueTask implements Runnable {
         private int attempts;
-        private int clicks;
+        private long lastClick;
 
         @Override
         public void run() {
+            if (!continueWatching) {
+                return;
+            }
             attempts++;
-            for (String label : CONTINUE_LABELS) {
-                if (clickTextInAllWindows(label)) {
-                    note("lanjutkan: " + label);
-                    clicks++;
-                    break;
+            long now = SystemClock.uptimeMillis();
+            if (now - lastClick >= 800) {
+                for (String label : CONTINUE_LABELS) {
+                    if (clickTextInAllWindows(label)) {
+                        note("lanjutkan: " + label);
+                        lastClick = now;
+                        break;
+                    }
                 }
             }
-            if (clicks >= 3 || attempts >= 40) {
+            if (attempts >= 75) {
                 continueWatching = false;
                 return;
             }
-            MAIN.postDelayed(this, 300);
+            MAIN.postDelayed(this, 400);
         }
     }
 
@@ -738,6 +744,10 @@ final class BestMoveArrows {
 
     private static void tick(Activity activity, View board) {
         heartbeats++;
+        if (continueWatching && activity != restartedFor) {
+            continueWatching = false;
+            note("permainan baru siap");
+        }
         arrowsEnabled = Settings.arrowsEnabled(activity);
         autoPlay = Settings.autoPlay(activity);
         autoNewGame = Settings.autoNewGame(activity);

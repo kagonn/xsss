@@ -55,7 +55,9 @@ deliverables:
 - Restart falls back to pressing the app's own "Permainan Baru" / "Main Ulang"
   button when `u()` cannot be called, then a watchdog presses "Lanjutkan" /
   "Teruskan" / "Continue" for up to 12 s because the app asks to continue after
-  a restart.
+  a restart. The watchdog runs for 30 s, clicks at most once per 0.8 s and stops
+  as soon as a different game activity draws a board, because the click budget
+  used to run out while the mode sheet was still animating.
 - A 500 ms handler heartbeat (started when a game board appears) refreshes the
   settings, polls the FEN and runs the auto features, so nothing depends on the
   board being redrawn. PuzzlesActivity has no `o0()`, so the FEN falls back to
