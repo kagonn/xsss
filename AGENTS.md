@@ -52,6 +52,9 @@ deliverables:
 - The puzzle solution is read from `PuzzlesActivity.e0` (LiveData) ->
   `w12.m.b[w12.l]` (UCI) and played with the normal auto-play path instead of
   calling `I0()`/`P0()`.
+- The app sometimes skips the "Pilih Mode Permainan" sheet and starts at once,
+  sometimes shows it; the continue watchdog covers both and clicks the label or
+  its nearest clickable ancestor.
 - Restart falls back to pressing the app's own "Permainan Baru" / "Main Ulang"
   button when `u()` cannot be called, then a watchdog presses "Lanjutkan" /
   "Teruskan" / "Continue" for up to 12 s because the app asks to continue after

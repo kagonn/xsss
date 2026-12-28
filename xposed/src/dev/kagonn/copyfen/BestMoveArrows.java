@@ -798,7 +798,14 @@ final class BestMoveArrows {
             CharSequence label = ((android.widget.TextView) root).getText();
             if (label != null && text.equalsIgnoreCase(label.toString().trim())
                     && root.isShown() && root.isEnabled()) {
-                return root.performClick();
+                View target = root;
+                while (target != null) {
+                    if (target.isClickable()) {
+                        return target.performClick();
+                    }
+                    android.view.ViewParent parent = target.getParent();
+                    target = parent instanceof View ? (View) parent : null;
+                }
             }
         }
         if (root instanceof ViewGroup) {
