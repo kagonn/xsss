@@ -220,14 +220,48 @@ final class BestMoveArrows {
 
     /** Adds the draggable settings icon on top of the activity window. */
     private static volatile long lastOverlaySync;
+    private static volatile WeakReference<Activity> currentActivityRef;
+    private static volatile boolean overlaySyncRunning;
 
     /**
      * Keeps the settings icon on top of every window of the app, including the
      * game over panel and the settings dialog itself.
      */
+    /** The resumed activity; the icon follows every screen, not only game boards. */
+    static void setCurrentActivity(Activity activity) {
+        if (activity == null) {
+            return;
+        }
+        currentActivityRef = new WeakReference<Activity>(activity);
+        startOverlaySync();
+    }
+
+    private static final Runnable OVERLAY_SYNC = new Runnable() {
+        @Override
+        public void run() {
+            Activity activity = currentActivityRef == null ? null : currentActivityRef.get();
+            if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
+                try {
+                    ensureOverlay(activity, boardRef.get());
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+            MAIN.postDelayed(this, 1200);
+        }
+    };
+
+    private static void startOverlaySync() {
+        if (overlaySyncRunning) {
+            return;
+        }
+        overlaySyncRunning = true;
+        MAIN.post(OVERLAY_SYNC);
+    }
+
     static void ensureOverlay(final Activity activity, final View board) {
         long now = SystemClock.uptimeMillis();
-        if (now - lastOverlaySync < 1000) {
+        if (now - lastOverlaySync < 900) {
             return;
         }
         lastOverlaySync = now;
@@ -265,6 +299,9 @@ final class BestMoveArrows {
 
     private static void attachIcon(final Activity activity, final ViewGroup root, final View board) {
         if (root == null || root.getChildCount() == 0) {
+            return;
+        }
+        if (containsText(root, "Pengaturan panah")) {
             return;
         }
         try {
@@ -720,6 +757,27 @@ final class BestMoveArrows {
         if (move != null && key != null && key.equals(currentKey)) {
             maybeAutoApply(activity, move);
         }
+    }
+
+    private static boolean containsText(View root, String text) {
+        if (root == null) {
+            return false;
+        }
+        if (root instanceof android.widget.TextView) {
+            CharSequence label = ((android.widget.TextView) root).getText();
+            if (label != null && label.toString().contains(text)) {
+                return true;
+            }
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (containsText(group.getChildAt(i), text)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean clickText(View root, String text) {

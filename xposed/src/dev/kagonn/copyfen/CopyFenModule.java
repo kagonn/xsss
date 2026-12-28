@@ -103,8 +103,28 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
 
         installGameOverHooks(lp.classLoader);
         installControllerHook(lp.classLoader);
+        installResumeHook(lp.classLoader);
 
         BestMoveArrows.setHookStatus(boardHook, fenHook);
+    }
+
+    private static void installResumeHook(ClassLoader classLoader) {
+        try {
+            XposedHelpers.findAndHookMethod("android.app.Activity", classLoader, "onResume",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                BestMoveArrows.setCurrentActivity((Activity) param.thisObject);
+                            } catch (Throwable t) {
+                                XposedBridge.log(t);
+                            }
+                        }
+                    });
+            XposedBridge.log("CopyFen: resume hook installed");
+        } catch (Throwable t) {
+            XposedBridge.log("CopyFen: resume hook not installed: " + t);
+        }
     }
 
     private static void installControllerHook(ClassLoader classLoader) {
