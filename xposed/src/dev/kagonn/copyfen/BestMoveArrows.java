@@ -509,34 +509,33 @@ final class BestMoveArrows {
         scheduleRestart(activity);
     }
 
+    private static volatile int restartAttempts;
+
     private static void scheduleRestart(final Activity activity) {
         if (newGameScheduled || activity == restartedFor) {
             return;
         }
         newGameScheduled = true;
         restartedFor = activity;
+        restartAttempts = 0;
         long delay = Settings.newGameDelayMs(activity);
         note("baru: mulai dalam " + delay + " ms");
         Runnable restart = new Runnable() {
             @Override
             public void run() {
-                boolean restarted = false;
-                try {
-                    call(activity, "u");
-                    restarted = true;
-                    note("permainan baru dijalankan");
-                } catch (Throwable t) {
-                    note("baru: u " + t);
-                }
-                if (!restarted) {
-                    View root = activity.getWindow().getDecorView();
-                    if (clickText(root, "Permainan Baru")) {
-                        note("tombol permainan baru");
-                    } else if (clickText(root, "Main Ulang")) {
-                        note("tombol main ulang");
+                boolean done = tryRestart(activity);
+                restartAttempts++;
+                if (!done && restartAttempts < 12) {
+                    View board = boardRef.get();
+                    if (board != null) {
+                        board.postDelayed(this, 300);
                     } else {
-                        note("permainan baru gagal");
+                        MAIN.postDelayed(this, 300);
                     }
+                    return;
+                }
+                if (!done) {
+                    note("permainan baru gagal");
                 }
                 newGameScheduled = false;
             }
@@ -547,6 +546,54 @@ final class BestMoveArrows {
         } else {
             MAIN.postDelayed(restart, delay);
         }
+    }
+
+    /** Restarts through the activity method, else through the app's own buttons. */
+    private static boolean tryRestart(Activity activity) {
+        if (restartAttempts == 0) {
+            try {
+                call(activity, "u");
+                note("permainan baru dijalankan");
+                return true;
+            } catch (Throwable t) {
+                note("baru: u " + t.getClass().getSimpleName());
+            }
+        }
+        if (clickTextEverywhere(activity, "Permainan Baru")) {
+            note("tombol permainan baru");
+            return true;
+        }
+        if (clickTextEverywhere(activity, "Main Ulang")) {
+            note("tombol main ulang");
+            return true;
+        }
+        return false;
+    }
+
+    /** Looks for a button with the given label in every window of the app. */
+    private static boolean clickTextEverywhere(Activity activity, String text) {
+        try {
+            if (clickText(activity.getWindow().getDecorView(), text)) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Class<?> global = Class.forName("android.view.WindowManagerGlobal");
+            Object instance = global.getMethod("getInstance").invoke(null);
+            java.lang.reflect.Field views = global.getDeclaredField("mViews");
+            views.setAccessible(true);
+            Object value = views.get(instance);
+            if (value instanceof java.util.List) {
+                for (Object view : (java.util.List<?>) value) {
+                    if (view instanceof View && clickText((View) view, text)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     private static void tick(Activity activity, View board) {
