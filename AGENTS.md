@@ -64,12 +64,12 @@ deliverables:
 - `Settings.showDialog` is guarded by a `dialogOpen` flag: repeated taps on the
   floating icon used to stack one dialog per tap. The overlay icon also ignores
   taps within 700 ms.
-- The floating icon now opens `OverlayPanel` (settings panel drawn over any app).
-  It cannot read the host preferences, so `SettingsBridge` in the host answers
-  `dev.kagonn.copyfen.CMD` broadcasts with a `dev.kagonn.copyfen.STATE` snapshot
-  and writes the changes through `Settings.setFromBridge`. Both sides share the
-  `copyfen-<version>` token. "Buka app" in the panel falls back to the old
-  behaviour (launch host + `SHOW_SETTINGS`).
+- The floating icon opens `OverlayPanel`, a read-only info panel over any app:
+  live score (green/red), last game result, best move and side to move. Sliders
+  in an overlay window were unusable, so settings stay in the in-app dialog.
+  `SettingsBridge` answers `dev.kagonn.copyfen.CMD` with a
+  `dev.kagonn.copyfen.STATE` snapshot every 500 ms while the panel is open; both
+  sides share the `copyfen-<version>` token. "Setelan" opens the host dialog.
 - The settings dialog refreshes its diagnostics and the Stockfish status every
   500 ms while it is open, so FEN, arrow, engine state, last action and the
   heartbeat counter are live.

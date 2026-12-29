@@ -36,11 +36,6 @@ final class SettingsBridge {
                     if (intent == null || !TOKEN.equals(intent.getStringExtra("token"))) {
                         return;
                     }
-                    String key = intent.getStringExtra("key");
-                    if (key != null) {
-                        Settings.setFromBridge(app, key, intent.getStringExtra("value"));
-                        BestMoveArrows.onSettingsChanged(app);
-                    }
                     reply(app);
                 }
             };
@@ -73,6 +68,10 @@ final class SettingsBridge {
         state.putExtra("depth", Settings.depth(context));
         state.putExtra("threads", Settings.threads(context));
         state.putExtra("hash_mb", Settings.hashMb(context));
+        state.putExtra("score", StockfishEngine.get(context).score());
+        state.putExtra("result", BestMoveArrows.lastResultText());
+        state.putExtra("arrow", BestMoveArrows.arrowText());
+        state.putExtra("turn", BestMoveArrows.turnText());
         context.sendBroadcast(state);
     }
 }

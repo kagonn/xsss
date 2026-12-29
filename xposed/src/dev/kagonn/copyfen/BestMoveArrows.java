@@ -242,6 +242,19 @@ final class BestMoveArrows {
      * game over panel and the settings dialog itself.
      */
     /** The resumed activity; the icon follows every screen, not only game boards. */
+    static String lastResultText() {
+        return lastResult;
+    }
+
+    static String arrowText() {
+        return bestKey != null && bestKey.equals(currentKey) && bestMove != null
+                ? bestMove : "-";
+    }
+
+    static String turnText() {
+        return turnInfo();
+    }
+
     static void setCurrentActivity(Activity activity) {
         if (activity == null) {
             return;

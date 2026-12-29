@@ -41,18 +41,24 @@ public final class OverlayService extends Service {
     private boolean panelShown;
     private boolean stateSeen;
     private long lastTap;
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            if (!panelShown) {
+                return;
+            }
+            host.requestState();
+            handler.postDelayed(this, 500);
+        }
+    };
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private final OverlayPanel.Host host = new OverlayPanel.Host() {
         @Override
-        public void sendCommand(String key, String value) {
+        public void requestState() {
             Intent command = new Intent(ACTION_COMMAND);
             command.setPackage(HOST_PACKAGE);
             command.putExtra("token", TOKEN);
-            if (key != null) {
-                command.putExtra("key", key);
-                command.putExtra("value", value);
-            }
             sendBroadcast(command);
         }
 
@@ -238,7 +244,9 @@ public final class OverlayService extends Service {
         } catch (Throwable t) {
             return;
         }
-        host.sendCommand(null, null);
+        host.requestState();
+        handler.removeCallbacks(poll);
+        handler.postDelayed(poll, 500);
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
@@ -250,6 +258,7 @@ public final class OverlayService extends Service {
     }
 
     private void hidePanel() {
+        handler.removeCallbacks(poll);
         if (windowManager != null && panel != null && panelShown) {
             try {
                 windowManager.removeView(panel.view());
