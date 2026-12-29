@@ -793,7 +793,8 @@ final class BestMoveArrows {
     /** Restarts through the activity method, else through the app's own buttons. */
     private static boolean tryRestart(Activity activity) {
         captureResultPanel();
-        if (restartAttempts == 0) {
+        boolean online = activity.getClass().getName().endsWith("GameOnlineActivity");
+        if (!online && restartAttempts == 0) {
             try {
                 call(activity, "u");
                 note("permainan baru dijalankan");
@@ -1131,6 +1132,19 @@ final class BestMoveArrows {
             finishedKey = null;
             return;
         }
+        String panel = findResultText();
+        if (isResultPanel(panel)) {
+            note("selesai (panel): " + panel);
+            gameState = 1;
+            finishedKey = currentKey;
+            finishedAt = SystemClock.elapsedRealtime();
+            lastResult = panel;
+            countPanelResult(board, panel);
+            if (Settings.autoNewGame(activity)) {
+                scheduleRestart(activity);
+            }
+            return;
+        }
         Object engine;
         try {
             engine = engineOf(activity);
@@ -1157,21 +1171,6 @@ final class BestMoveArrows {
             } catch (Throwable second) {
                 engineState = "gagal";
                 note("baru: c " + second);
-                return;
-            }
-        }
-        if (state == 0) {
-            String panel = findResultText();
-            if (isResultPanel(panel)) {
-                note("selesai (panel): " + panel);
-                gameState = 1;
-                finishedKey = currentKey;
-                finishedAt = SystemClock.elapsedRealtime();
-                lastResult = panel;
-                countPanelResult(board, panel);
-                if (Settings.autoNewGame(activity)) {
-                    scheduleRestart(activity);
-                }
                 return;
             }
         }
