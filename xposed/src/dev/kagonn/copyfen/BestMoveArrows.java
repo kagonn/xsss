@@ -857,15 +857,23 @@ final class BestMoveArrows {
         countResult(board, state, userIsWhite);
     }
 
-    /** Adds the finished game to the win/draw/loss totals once per game. */
-    private static void countResult(View board, int state, Boolean userIsWhite) {
-        String key = (currentFen == null ? "-" : currentFen) + "#" + state;
+    /** True the first time a position is counted, so a game is never counted twice. */
+    private static boolean markCounted() {
+        String key = currentFen == null ? "-" : currentFen;
         long now = SystemClock.elapsedRealtime();
         if (key.equals(countedGame) && now - countedAt < 20000) {
-            return;
+            return false;
         }
         countedGame = key;
         countedAt = now;
+        return true;
+    }
+
+    /** Adds the finished game to the win/draw/loss totals once per game. */
+    private static void countResult(View board, int state, Boolean userIsWhite) {
+        if (!markCounted()) {
+            return;
+        }
         Context context = board.getContext();
         if (context == null) {
             return;
@@ -878,6 +886,26 @@ final class BestMoveArrows {
             } else {
                 Settings.recordLoss(context);
             }
+        }
+    }
+
+    /** Counts a finished game from the wording of the result panel. */
+    private static void countPanelResult(View board, String text) {
+        if (text == null || !markCounted()) {
+            return;
+        }
+        Context context = board.getContext();
+        if (context == null) {
+            return;
+        }
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("seri") || lower.contains("remis")
+                || lower.contains("draw") || lower.contains("stalemate")) {
+            Settings.recordDraw(context);
+        } else if (lower.contains("kalah") || lower.contains("lose")) {
+            Settings.recordLoss(context);
+        } else if (lower.contains("menang") || lower.contains("win")) {
+            Settings.recordWin(context);
         }
     }
 
@@ -908,6 +936,19 @@ final class BestMoveArrows {
         if (text != null) {
             lastResult = text;
         }
+    }
+
+    /** Result panel wording, ignoring the module's own dialog and statistics. */
+    private static boolean isResultPanel(String text) {
+        if (text == null || text.length() > 60) {
+            return false;
+        }
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("statistik") || lower.contains("hasil terakhir")
+                || lower.contains("\u00b7")) {
+            return false;
+        }
+        return true;
     }
 
     private static String findResultText() {
@@ -942,7 +983,10 @@ final class BestMoveArrows {
                 if (lower.contains("menang") || lower.contains("kalah")
                         || lower.contains("seri") || lower.contains("remis")
                         || lower.contains("draw") || lower.contains("win")
-                        || lower.contains("lose")) {
+                        || lower.contains("lose") || lower.contains("skakmat")
+                        || lower.contains("waktu habis") || lower.contains("kehabisan waktu")
+                        || lower.contains("stalemate") || lower.contains("menyerah")
+                        || lower.contains("resign") || lower.contains("time out")) {
                     return text;
                 }
             }
@@ -1092,6 +1136,21 @@ final class BestMoveArrows {
             } catch (Throwable second) {
                 engineState = "gagal";
                 note("baru: c " + second);
+                return;
+            }
+        }
+        if (state == 0) {
+            String panel = findResultText();
+            if (isResultPanel(panel)) {
+                note("selesai (panel): " + panel);
+                gameState = 1;
+                finishedKey = currentKey;
+                finishedAt = SystemClock.elapsedRealtime();
+                lastResult = panel;
+                countPanelResult(board, panel);
+                if (Settings.autoNewGame(activity)) {
+                    scheduleRestart(activity);
+                }
                 return;
             }
         }
