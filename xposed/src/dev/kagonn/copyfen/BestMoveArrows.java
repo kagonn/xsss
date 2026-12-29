@@ -131,6 +131,7 @@ final class BestMoveArrows {
                 + "\nAuto: " + (Settings.autoPlay(context) ? "aktif" : "nonaktif")
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName
+                + "\nSkor: " + StockfishEngine.get(context).score()
                 + "\nStatus mesin: " + engineState
                 + "\nHasil terakhir: " + lastResult
                 + "\nFEN akhir: " + lastResultFen

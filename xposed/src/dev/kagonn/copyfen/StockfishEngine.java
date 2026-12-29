@@ -55,6 +55,8 @@ final class StockfishEngine {
     private volatile long lastNodes;
     private volatile String abortKey;
     private volatile String engineName = "";
+    private volatile String score = "-";
+    private volatile boolean whiteToMove = true;
     private volatile String binaryPath = "";
 
     private StockfishEngine() {
@@ -66,6 +68,11 @@ final class StockfishEngine {
             return status + " \u00b7 " + name;
         }
         return status;
+    }
+
+    /** Latest score from White's point of view: +1.03, -0.30, M5, -M3. */
+    String score() {
+        return score;
     }
 
     String binaryPath() {
@@ -112,6 +119,8 @@ final class StockfishEngine {
             if (key != null && key.equals(abortKey)) {
                 abortKey = null;
             }
+            whiteToMove = !fen.contains(" b ");
+            score = "-";
             send("position fen " + fen);
             if (depth > 0) {
                 send("go depth " + depth);
@@ -166,10 +175,21 @@ final class StockfishEngine {
                     }
                 } else if ("nodes".equals(parts[i])) {
                     lastNodes = Long.parseLong(parts[i + 1]);
+                } else if ("score".equals(parts[i]) && i + 2 < parts.length) {
+                    score = formatScore(parts[i + 1], Integer.parseInt(parts[i + 2]));
                 }
             } catch (NumberFormatException ignored) {
             }
         }
+    }
+
+    private String formatScore(String kind, int value) {
+        int signed = whiteToMove ? value : -value;
+        if ("mate".equals(kind)) {
+            return (signed > 0 ? "M" : "-M") + Math.abs(signed);
+        }
+        double pawns = signed / 100.0;
+        return (pawns >= 0 ? "+" : "-") + String.format(Locale.US, "%.2f", Math.abs(pawns));
     }
 
     private void applyOptions(int threads, int hashMb) {

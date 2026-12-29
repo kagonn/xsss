@@ -51,6 +51,8 @@ deliverables:
   the foreground there, so they keep playing in the background while the process
   lives. The optional "Bunyikan langkah saat di latar belakang" setting makes the
   module call `uw.x0(p81.d)` itself when a position changes in the background.
+- The score line comes from the UCI `info ... score cp|mate` of the running
+  search, flipped to White's point of view: +1.03, -0.30, M5, -M3.
 - The settings dialog refreshes its diagnostics and the Stockfish status every
   500 ms while it is open, so FEN, arrow, engine state, last action and the
   heartbeat counter are live.
