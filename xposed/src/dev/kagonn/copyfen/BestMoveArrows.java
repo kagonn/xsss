@@ -455,12 +455,6 @@ final class BestMoveArrows {
                 removeIcon((ViewGroup) view);
             }
         }
-        if (systemOverlayActive()) {
-            if (target != null) {
-                removeIcon(target);
-            }
-            return;
-        }
         if (target == null) {
             return;
         }
@@ -1005,7 +999,10 @@ final class BestMoveArrows {
             armContinueWatchdog();
             return true;
         }
-        if (online && restartAttempts >= 6) {
+        boolean game = name.endsWith("GameComputerActivity")
+                || name.endsWith("GameGuestActivity")
+                || name.endsWith("GameOnlineActivity");
+        if (game && restartAttempts >= 6) {
             try {
                 call(activity, "u");
                 note("permainan baru dijalankan");
@@ -1174,9 +1171,30 @@ final class BestMoveArrows {
         return true;
     }
 
+    /** Windows of the app only, so our own settings dialog cannot be mistaken for one. */
+    private static java.util.List<View> appWindows() {
+        java.util.List<View> windows = new java.util.ArrayList<View>();
+        for (View view : decorViews()) {
+            if (!isSettingsWindow(view)) {
+                windows.add(view);
+            }
+        }
+        Activity current = currentActivityRef == null ? null : currentActivityRef.get();
+        if (current != null) {
+            try {
+                View decor = current.getWindow().getDecorView();
+                if (!windows.contains(decor) && !isSettingsWindow(decor)) {
+                    windows.add(decor);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return windows;
+    }
+
     private static String findResultText() {
         String best = null;
-        for (View view : decorViews()) {
+        for (View view : appWindows()) {
             String found = findResultText(view);
             if (found != null) {
                 if (found.toLowerCase().contains("anda")) {
@@ -1224,7 +1242,7 @@ final class BestMoveArrows {
     }
 
     private static boolean clickTextInAllWindows(String text) {
-        for (View view : decorViews()) {
+        for (View view : appWindows()) {
             if (clickText(view, text)) {
                 return true;
             }
@@ -1342,7 +1360,7 @@ final class BestMoveArrows {
             Debug.log("selesai", selesai);
         }
         if (isResultPanel(panel) || (!game && dialog)) {
-            note("selesai (panel): " + panel);
+            note(panel == null ? "selesai (dialog)" : "selesai (panel): " + panel);
             gameState = 1;
             finishedKey = currentKey;
             finishedAt = SystemClock.elapsedRealtime();
@@ -1602,6 +1620,11 @@ final class BestMoveArrows {
 
     private static boolean clickRestartAnyWindow() {
         for (String label : RESTART_LABELS) {
+            if (clickTextInAllWindows(label)) {
+                return true;
+            }
+        }
+        for (String label : RESTART_LABELS) {
             if (clickTextInAllWindowsContaining(label)) {
                 return true;
             }
@@ -1680,8 +1703,19 @@ final class BestMoveArrows {
         return handled;
     }
 
-    private static boolean findTextInAllWindows(String needle) {
+    /** Dialog windows only, never the activity window and never our own dialog. */
+    private static java.util.List<View> dialogWindows() {
+        java.util.List<View> windows = new java.util.ArrayList<View>();
         for (View view : decorViews()) {
+            if (!isSettingsWindow(view)) {
+                windows.add(view);
+            }
+        }
+        return windows;
+    }
+
+    private static boolean findTextInAllWindows(String needle) {
+        for (View view : dialogWindows()) {
             if (findTextContaining(view, needle)) {
                 return true;
             }
@@ -1690,7 +1724,7 @@ final class BestMoveArrows {
     }
 
     private static boolean clickTextInAllWindowsContaining(String needle) {
-        for (View view : decorViews()) {
+        for (View view : appWindows()) {
             if (clickTextContaining(view, needle)) {
                 return true;
             }
