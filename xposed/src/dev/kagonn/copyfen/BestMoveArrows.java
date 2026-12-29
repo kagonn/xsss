@@ -1,9 +1,13 @@
 package dev.kagonn.copyfen;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Canvas;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -227,6 +231,8 @@ final class BestMoveArrows {
     private static volatile long lastOverlaySync;
     private static volatile WeakReference<Activity> currentActivityRef;
     private static volatile boolean overlaySyncRunning;
+    private static volatile boolean settingsReceiverRegistered;
+    private static volatile boolean pendingSettings;
     private static volatile boolean appForeground;
     private static java.lang.reflect.Method soundMethod;
     private static Object moveSound;
@@ -242,7 +248,48 @@ final class BestMoveArrows {
         }
         currentActivityRef = new WeakReference<Activity>(activity);
         appForeground = true;
+        ensureSettingsReceiver(activity);
         startOverlaySync();
+        if (pendingSettings) {
+            pendingSettings = false;
+            Settings.showDialog(activity);
+        }
+    }
+
+    /**
+     * The floating icon lives in the module's own process, so it asks this app to
+     * open the settings with a broadcast.
+     */
+    private static void ensureSettingsReceiver(Context context) {
+        if (settingsReceiverRegistered) {
+            return;
+        }
+        settingsReceiverRegistered = true;
+        try {
+            final Context app = context.getApplicationContext();
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context ignored, Intent intent) {
+                    Activity activity = currentActivityRef == null
+                            ? null : currentActivityRef.get();
+                    if (activity != null) {
+                        Settings.showDialog(activity);
+                    } else {
+                        pendingSettings = true;
+                    }
+                }
+            };
+            IntentFilter filter = new IntentFilter("dev.kagonn.copyfen.SHOW_SETTINGS");
+            if (Build.VERSION.SDK_INT >= 33) {
+                Context.class.getMethod("registerReceiver", BroadcastReceiver.class,
+                                IntentFilter.class, int.class)
+                        .invoke(app, receiver, filter, 2);
+            } else {
+                app.registerReceiver(receiver, filter);
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
     }
 
     static void setAppPaused(Activity activity) {

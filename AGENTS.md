@@ -55,6 +55,12 @@ deliverables:
   search, flipped to White's point of view: +1.03, -0.30, M5, -M3. The value is
   drawn bold and green when White leads, red when Black leads (Settings uses a
   SpannableStringBuilder over the diagnostics text).
+- System-wide icon: the module APK ships `Launcher` (launcher entry that asks for
+  "draw over other apps" and starts/stops the icon) and `OverlayService`
+  (foreground service with a draggable TYPE_APPLICATION_OVERLAY icon). Tapping it
+  broadcasts `dev.kagonn.copyfen.SHOW_SETTINGS` to the host and brings the app to
+  the front; the module registers that receiver on the first resume and calls
+  `Settings.showDialog`, or defers it until the next resume.
 - The settings dialog refreshes its diagnostics and the Stockfish status every
   500 ms while it is open, so FEN, arrow, engine state, last action and the
   heartbeat counter are live.
