@@ -122,6 +122,44 @@ final class Settings {
         return span;
     }
 
+    /** Applies a single setting sent by the floating panel. */
+    static void setFromBridge(Context context, String key, String value) {
+        SharedPreferences.Editor edit = prefs(context).edit();
+        boolean flag = "true".equals(value);
+        int number;
+        try {
+            number = Integer.parseInt(value == null ? "0" : value);
+        } catch (NumberFormatException e) {
+            number = 0;
+        }
+        if ("arrows".equals(key)) {
+            edit.putBoolean(KEY_ARROWS, flag);
+        } else if ("auto".equals(key)) {
+            edit.putBoolean(KEY_AUTO, flag);
+        } else if ("auto_puzzle".equals(key)) {
+            edit.putBoolean(KEY_AUTO_PUZZLE, flag);
+        } else if ("background".equals(key)) {
+            edit.putBoolean(KEY_BACKGROUND, flag);
+        } else if ("background_sound".equals(key)) {
+            edit.putBoolean(KEY_BACKGROUND_SOUND, flag);
+        } else if ("auto_new_game".equals(key)) {
+            edit.putBoolean(KEY_AUTO_NEW_GAME, flag);
+        } else if ("min_move_ms".equals(key)) {
+            edit.putInt(KEY_MIN_MOVE_MS, clamp(number, 0, MAX_MIN_MOVE_MS));
+        } else if ("new_game_delay_ms".equals(key)) {
+            edit.putInt(KEY_NEW_GAME_DELAY, clamp(number, 0, MAX_NEW_GAME_DELAY_MS));
+        } else if ("think_ms".equals(key)) {
+            edit.putInt(KEY_THINK_MS, clamp(number, MIN_THINK_MS, MAX_THINK_MS));
+        } else if ("depth".equals(key)) {
+            edit.putInt(KEY_DEPTH, clamp(number, 0, MAX_DEPTH));
+        } else if ("threads".equals(key)) {
+            edit.putInt(KEY_THREADS, clamp(number, 1, MAX_THREADS));
+        } else if ("hash_mb".equals(key)) {
+            edit.putInt(KEY_HASH_MB, clamp(number, HASH_STEP_MB, MAX_HASH_MB));
+        }
+        edit.apply();
+    }
+
     private static String engineLine(Context context) {
         StockfishEngine engine = StockfishEngine.get(context);
         String path = engine.binaryPath();

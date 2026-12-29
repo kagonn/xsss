@@ -265,6 +265,7 @@ final class BestMoveArrows {
             return;
         }
         settingsReceiverRegistered = true;
+        SettingsBridge.ensureRegistered(context);
         try {
             final Context app = context.getApplicationContext();
             BroadcastReceiver receiver = new BroadcastReceiver() {

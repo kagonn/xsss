@@ -4,12 +4,17 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -17,18 +22,74 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.TextView;
 
-/** Floating icon drawn above every app, tapping it opens the module settings. */
+/** Floating icon and settings panel drawn above every app. */
 public final class OverlayService extends Service {
 
     private static final String HOST_PACKAGE = "com.splendapps.checkmate";
     private static final String ACTION_SETTINGS = "dev.kagonn.copyfen.SHOW_SETTINGS";
+    private static final String ACTION_COMMAND = "dev.kagonn.copyfen.CMD";
+    private static final String ACTION_STATE = "dev.kagonn.copyfen.STATE";
+    private static final String TOKEN = "copyfen-3.14";
     private static final String CHANNEL = "copyfen_overlay";
     private static final int NOTIFICATION_ID = 77;
 
     private WindowManager windowManager;
     private TextView icon;
-    private WindowManager.LayoutParams params;
+    private WindowManager.LayoutParams iconParams;
+    private OverlayPanel panel;
+    private WindowManager.LayoutParams panelParams;
+    private boolean panelShown;
+    private boolean stateSeen;
     private long lastTap;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private final OverlayPanel.Host host = new OverlayPanel.Host() {
+        @Override
+        public void sendCommand(String key, String value) {
+            Intent command = new Intent(ACTION_COMMAND);
+            command.setPackage(HOST_PACKAGE);
+            command.putExtra("token", TOKEN);
+            if (key != null) {
+                command.putExtra("key", key);
+                command.putExtra("value", value);
+            }
+            sendBroadcast(command);
+        }
+
+        @Override
+        public void openHost() {
+            Intent broadcast = new Intent(ACTION_SETTINGS);
+            broadcast.setPackage(HOST_PACKAGE);
+            sendBroadcast(broadcast);
+            Intent launch = getPackageManager().getLaunchIntentForPackage(HOST_PACKAGE);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                try {
+                    startActivity(launch);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        @Override
+        public void closePanel() {
+            hidePanel();
+        }
+    };
+
+    private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !TOKEN.equals(intent.getStringExtra("token"))) {
+                return;
+            }
+            stateSeen = true;
+            if (panel != null) {
+                panel.update(intent);
+            }
+        }
+    };
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -39,11 +100,17 @@ public final class OverlayService extends Service {
     public void onCreate() {
         super.onCreate();
         startForeground(NOTIFICATION_ID, buildNotification());
+        registerReceiver(stateReceiver, new IntentFilter(ACTION_STATE));
         showIcon();
     }
 
     @Override
     public void onDestroy() {
+        hidePanel();
+        try {
+            unregisterReceiver(stateReceiver);
+        } catch (Throwable ignored) {
+        }
         if (windowManager != null && icon != null) {
             try {
                 windowManager.removeView(icon);
@@ -69,7 +136,7 @@ public final class OverlayService extends Service {
         }
         return builder
                 .setContentTitle("Ikon Copy FEN aktif")
-                .setContentText("Ketuk ikon untuk membuka pengaturan")
+                .setContentText("Ketuk ikon untuk membuka menu")
                 .setSmallIcon(android.R.drawable.ic_menu_manage)
                 .setOngoing(true)
                 .build();
@@ -91,16 +158,13 @@ public final class OverlayService extends Service {
         background.setStroke(dp(2), 0xFFFFFFFF);
         icon.setBackground(background);
 
-        int type = Build.VERSION.SDK_INT >= 26
-                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                : WindowManager.LayoutParams.TYPE_PHONE;
-        params = new WindowManager.LayoutParams(dp(44), dp(44), type,
+        iconParams = new WindowManager.LayoutParams(dp(44), dp(44), overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START;
-        params.x = dp(6);
-        params.y = dp(160);
+        iconParams.gravity = Gravity.TOP | Gravity.START;
+        iconParams.x = dp(6);
+        iconParams.y = dp(160);
 
         icon.setOnTouchListener(new View.OnTouchListener() {
             private float downX;
@@ -115,8 +179,8 @@ public final class OverlayService extends Service {
                     case MotionEvent.ACTION_DOWN:
                         downX = event.getRawX();
                         downY = event.getRawY();
-                        startX = params.x;
-                        startY = params.y;
+                        startX = iconParams.x;
+                        startY = iconParams.y;
                         moved = false;
                         return true;
                     case MotionEvent.ACTION_MOVE:
@@ -125,15 +189,15 @@ public final class OverlayService extends Service {
                         if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
                             moved = true;
                         }
-                        params.x = startX + dx;
-                        params.y = startY + dy;
-                        windowManager.updateViewLayout(icon, params);
+                        iconParams.x = startX + dx;
+                        iconParams.y = startY + dy;
+                        windowManager.updateViewLayout(icon, iconParams);
                         return true;
                     case MotionEvent.ACTION_UP:
                         long now = SystemClock.elapsedRealtime();
-                        if (!moved && now - lastTap > 700) {
+                        if (!moved && now - lastTap > 400) {
                             lastTap = now;
-                            openSettings();
+                            togglePanel();
                         }
                         return true;
                     default:
@@ -141,22 +205,97 @@ public final class OverlayService extends Service {
                 }
             }
         });
-        windowManager.addView(icon, params);
+        windowManager.addView(icon, iconParams);
     }
 
-    private void openSettings() {
-        Intent broadcast = new Intent(ACTION_SETTINGS);
-        broadcast.setPackage(HOST_PACKAGE);
-        sendBroadcast(broadcast);
-        Intent launch = getPackageManager().getLaunchIntentForPackage(HOST_PACKAGE);
-        if (launch != null) {
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+    private void togglePanel() {
+        if (panelShown) {
+            hidePanel();
+        } else {
+            showPanel();
+        }
+    }
+
+    private void showPanel() {
+        if (windowManager == null) {
+            return;
+        }
+        if (panel == null) {
+            panel = new OverlayPanel(this, host);
+            attachDrag(panel.header());
+        }
+        stateSeen = false;
+        panel.showHint("Menyambung ke CheckMate...");
+        panelParams = new WindowManager.LayoutParams(dp(300),
+                WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+        panelParams.gravity = Gravity.TOP | Gravity.START;
+        panelParams.x = dp(12);
+        panelParams.y = dp(220);
+        try {
+            windowManager.addView(panel.view(), panelParams);
+            panelShown = true;
+        } catch (Throwable t) {
+            return;
+        }
+        host.sendCommand(null, null);
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!stateSeen && panel != null) {
+                    panel.showHint("CheckMate belum aktif. Buka sekali, lalu ketuk ikon lagi.");
+                }
+            }
+        }, 1500);
+    }
+
+    private void hidePanel() {
+        if (windowManager != null && panel != null && panelShown) {
             try {
-                startActivity(launch);
+                windowManager.removeView(panel.view());
             } catch (Throwable ignored) {
             }
         }
+        panelShown = false;
+    }
+
+    private void attachDrag(View handle) {
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            private float downX;
+            private float downY;
+            private int startX;
+            private int startY;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getRawX();
+                        downY = event.getRawY();
+                        startX = panelParams == null ? 0 : panelParams.x;
+                        startY = panelParams == null ? 0 : panelParams.y;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (panelParams == null) {
+                            return true;
+                        }
+                        panelParams.x = startX + (int) (event.getRawX() - downX);
+                        panelParams.y = startY + (int) (event.getRawY() - downY);
+                        if (windowManager != null && panel != null && panelShown) {
+                            windowManager.updateViewLayout(panel.view(), panelParams);
+                        }
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    private int overlayType() {
+        return Build.VERSION.SDK_INT >= 26
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
     }
 
     private int dp(int value) {
