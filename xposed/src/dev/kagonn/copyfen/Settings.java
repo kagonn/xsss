@@ -1,11 +1,15 @@
 package dev.kagonn.copyfen;
 
 import android.app.AlertDialog;
+import android.graphics.Typeface;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableStringBuilder;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
@@ -89,6 +93,33 @@ final class Settings {
 
     static boolean backgroundPlay(Context context) {
         return prefs(context).getBoolean(KEY_BACKGROUND, true);
+    }
+
+    /** Diagnostics with the score coloured: green for White, red for Black. */
+    private static CharSequence coloredDiagnostics(Context context) {
+        String text = BestMoveArrows.diagnostics(context);
+        SpannableStringBuilder span = new SpannableStringBuilder(text);
+        String marker = "Skor: ";
+        int start = text.indexOf(marker);
+        if (start < 0) {
+            return span;
+        }
+        int valueStart = start + marker.length();
+        int valueEnd = text.indexOf('\n', valueStart);
+        if (valueEnd < 0) {
+            valueEnd = text.length();
+        }
+        String value = text.substring(valueStart, valueEnd).trim();
+        if (value.isEmpty() || "-".equals(value)) {
+            return span;
+        }
+        int color = value.startsWith("+") ? 0xFF1B5E20
+                : value.startsWith("-") ? 0xFFC62828 : 0xFF616161;
+        span.setSpan(new ForegroundColorSpan(color), valueStart, valueEnd,
+                SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new StyleSpan(Typeface.BOLD), valueStart, valueEnd,
+                SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return span;
     }
 
     private static String engineLine(Context context) {
@@ -298,7 +329,7 @@ final class Settings {
         box.addView(test);
 
         final TextView diagnostics = new TextView(context);
-        diagnostics.setText(BestMoveArrows.diagnostics(context));
+        diagnostics.setText(coloredDiagnostics(context));
         diagnostics.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         diagnostics.setPadding(0, dp(context, 12), 0, 0);
         box.addView(diagnostics, new LinearLayout.LayoutParams(
@@ -309,7 +340,7 @@ final class Settings {
         analyze.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                status.setText("Stockfish 11: menganalisa...");
+                status.setText("Engine: menganalisa...");
                 new Thread(new Runnable() {
                     @Override
                     public void run() {
@@ -320,7 +351,7 @@ final class Settings {
                                 status.setText(move == null
                                         ? "Stockfish 11: gagal / FEN belum terbaca"
                                         : "Stockfish 11: langkah terbaik " + move);
-                                diagnostics.setText(BestMoveArrows.diagnostics(context));
+                                diagnostics.setText(coloredDiagnostics(context));
                             }
                         });
                     }
@@ -363,8 +394,8 @@ final class Settings {
         final Runnable refresh = new Runnable() {
             @Override
             public void run() {
-                diagnostics.setText(BestMoveArrows.diagnostics(context));
-                status.setText("Stockfish 11: " + StockfishEngine.get(context).status());
+                diagnostics.setText(coloredDiagnostics(context));
+                status.setText(engineLine(context));
                 handler.postDelayed(this, 500);
             }
         };
