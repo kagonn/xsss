@@ -525,7 +525,7 @@ final class BestMoveArrows {
         if (decor == null) {
             return;
         }
-        Debug.log("jendela", "tampil " + decor.getClass().getSimpleName()
+        Debug.log("jendela", "tampil " + windowSummary(decor)
                 + " (" + decorViews().size() + " jendela)");
         registerWindow(decor);
         MAIN.postDelayed(new Runnable() {
@@ -534,6 +534,41 @@ final class BestMoveArrows {
                 registerWindow(decor);
             }
         }, 400);
+    }
+
+    /** Window class plus a few labels, so the log shows which screen it is. */
+    private static String windowSummary(View decor) {
+        StringBuilder text = new StringBuilder(decor.getClass().getSimpleName());
+        collectLabels(decor, text, 4);
+        return text.toString();
+    }
+
+    private static void collectLabels(View view, StringBuilder out, int max) {
+        if (out.length() > 120 || countLabels(out) >= max) {
+            return;
+        }
+        if (view instanceof android.widget.TextView) {
+            CharSequence label = ((android.widget.TextView) view).getText();
+            if (label != null && label.length() > 0) {
+                out.append(" \"").append(label).append('"');
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectLabels(group.getChildAt(i), out, max);
+            }
+        }
+    }
+
+    private static int countLabels(StringBuilder text) {
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == '"') {
+                count++;
+            }
+        }
+        return count / 2;
     }
 
     private static void registerWindow(View decor) {
@@ -940,13 +975,8 @@ final class BestMoveArrows {
             public void run() {
                 boolean done = tryRestart(activity);
                 restartAttempts++;
-                if (!done && restartAttempts < 12) {
-                    View board = boardRef.get();
-                    if (board != null) {
-                        board.postDelayed(this, 300);
-                    } else {
-                        MAIN.postDelayed(this, 300);
-                    }
+                if (!done && restartAttempts < 20) {
+                    MAIN.postDelayed(this, 500);
                     return;
                 }
                 if (!done) {
@@ -958,12 +988,7 @@ final class BestMoveArrows {
                 newGameScheduled = false;
             }
         };
-        View board = boardRef.get();
-        if (board != null) {
-            board.postDelayed(restart, delay);
-        } else {
-            MAIN.postDelayed(restart, delay);
-        }
+        MAIN.postDelayed(restart, delay);
     }
 
     private static final String[] CONTINUE_LABELS = {"Lanjutkan", "Teruskan", "Continue"};
@@ -1619,17 +1644,60 @@ final class BestMoveArrows {
     }
 
     private static boolean clickRestartAnyWindow() {
-        for (String label : RESTART_LABELS) {
-            if (clickTextInAllWindows(label)) {
-                return true;
+        for (View window : appWindows()) {
+            for (String label : RESTART_LABELS) {
+                View label_ = findText(window, label);
+                if (label_ != null) {
+                    press(label_, label);
+                    return true;
+                }
             }
         }
-        for (String label : RESTART_LABELS) {
-            if (clickTextInAllWindowsContaining(label)) {
-                return true;
+        for (View window : appWindows()) {
+            for (String label : RESTART_LABELS) {
+                if (clickTextContaining(window, label)) {
+                    return true;
+                }
             }
         }
         return false;
+    }
+
+    /** Touches the button like a finger would, because performClick alone often does nothing. */
+    private static void press(View view, String label) {
+        Debug.log("klik", label + " (" + view.getClass().getSimpleName() + ")");
+        View target = view;
+        while (target != null && !target.isClickable()) {
+            ViewParent parent = target.getParent();
+            target = parent instanceof View ? (View) parent : null;
+        }
+        if (target != null) {
+            target.performClick();
+        }
+        tapCenter(view);
+    }
+
+    private static View findText(View root, String text) {
+        if (root == null) {
+            return null;
+        }
+        if (root instanceof android.widget.TextView) {
+            CharSequence label = ((android.widget.TextView) root).getText();
+            if (label != null && text.equalsIgnoreCase(label.toString().trim())
+                    && root.isShown() && root.isEnabled()) {
+                return root;
+            }
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findText(group.getChildAt(i), text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     /** True when the end-of-game dialog with its restart buttons is on screen. */
