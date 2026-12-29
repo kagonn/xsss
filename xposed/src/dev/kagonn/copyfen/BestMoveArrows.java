@@ -96,6 +96,9 @@ final class BestMoveArrows {
     private static volatile String boardClass = "-";
     private static volatile boolean dialogWatchRunning;
     private static volatile Context appContext;
+    private static final java.util.List<WeakReference<View>> extraWindows =
+            java.util.Collections.synchronizedList(
+                    new java.util.ArrayList<WeakReference<View>>());
     private static volatile long lastDialogRestart;
     private static volatile String lastAppliedKey;
     private static volatile String scheduledKey;
@@ -168,6 +171,7 @@ final class BestMoveArrows {
                 + (Settings.autoPuzzle(context) ? "aktif" : "nonaktif")
                 + "\nAnalisa: " + StockfishEngine.get(context).lastInfo()
                 + "\nPapan: " + boardClass + " (" + drawCount + " gambar)"
+                + "\nJendela: " + decorViews().size()
                 + "\nPanel: " + lastPanel
                 + "\nDialog: " + (lastDialog ? "ya" : "tidak")
                 + "\nRestart: " + restartNote
@@ -404,19 +408,17 @@ final class BestMoveArrows {
         } catch (Throwable ignored) {
         }
         attachIcon(activity, decor, board);
-        for (Object viewRoot : rootViews()) {
-            try {
-                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
-                if (view instanceof ViewGroup && view != decor) {
-                    attachIcon(activity, (ViewGroup) view, board);
-                }
-            } catch (Throwable ignored) {
+        for (View view : decorViews()) {
+            if (view instanceof ViewGroup && view != decor) {
+                attachIcon(activity, (ViewGroup) view, board);
             }
         }
         liftIcons();
     }
 
-    private static java.util.List<?> rootViews() {
+    /** Decor view of every window we know of: dialogs and popups included. */
+    private static java.util.List<View> decorViews() {
+        java.util.List<View> found = new java.util.ArrayList<View>();
         try {
             Class<?> global = Class.forName("android.view.WindowManagerGlobal");
             Object instance = global.getMethod("getInstance").invoke(null);
@@ -424,25 +426,61 @@ final class BestMoveArrows {
             views.setAccessible(true);
             Object value = views.get(instance);
             if (value instanceof java.util.List) {
-                return (java.util.List<?>) value;
+                for (Object root : (java.util.List<?>) value) {
+                    try {
+                        Object view = root.getClass().getMethod("getView").invoke(root);
+                        if (view instanceof View) {
+                            found.add((View) view);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
             }
         } catch (Throwable ignored) {
         }
-        return java.util.Collections.emptyList();
+        for (WeakReference<View> reference : extraWindows) {
+            View view = reference.get();
+            if (view != null && view.isAttachedToWindow() && !found.contains(view)) {
+                found.add(view);
+            }
+        }
+        return found;
+    }
+
+    /** Records a window the hooks saw, because the system list may be unreachable. */
+    static void onWindowShown(final View decor) {
+        if (decor == null) {
+            return;
+        }
+        registerWindow(decor);
+        MAIN.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                registerWindow(decor);
+            }
+        }, 400);
+    }
+
+    private static void registerWindow(View decor) {
+        for (WeakReference<View> reference : extraWindows) {
+            if (reference.get() == decor) {
+                return;
+            }
+        }
+        extraWindows.add(new WeakReference<View>(decor));
+        if (extraWindows.size() > 12) {
+            extraWindows.remove(0);
+        }
     }
 
     /** Keeps every copy of the icon on top of panels added after it. */
     private static void liftIcons() {
-        for (Object viewRoot : rootViews()) {
-            try {
-                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
-                if (view instanceof ViewGroup) {
-                    View icon = ((ViewGroup) view).findViewById(OVERLAY_ID);
-                    if (icon != null) {
-                        icon.bringToFront();
-                    }
+        for (View view : decorViews()) {
+            if (view instanceof ViewGroup) {
+                View icon = ((ViewGroup) view).findViewById(OVERLAY_ID);
+                if (icon != null) {
+                    icon.bringToFront();
                 }
-            } catch (Throwable ignored) {
             }
         }
     }
@@ -525,23 +563,19 @@ final class BestMoveArrows {
         if (fractionX < 0f || fractionY < 0f) {
             return;
         }
-        for (Object viewRoot : rootViews()) {
-            try {
-                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
-                if (!(view instanceof ViewGroup)) {
-                    continue;
-                }
-                ViewGroup root = (ViewGroup) view;
-                View icon = root.findViewById(OVERLAY_ID);
-                if (icon == null) {
-                    continue;
-                }
-                icon.setX(Math.max(0f,
-                        Math.min(fractionX * root.getWidth(), root.getWidth() - icon.getWidth())));
-                icon.setY(Math.max(0f,
-                        Math.min(fractionY * root.getHeight(), root.getHeight() - icon.getHeight())));
-            } catch (Throwable ignored) {
+        for (View view : decorViews()) {
+            if (!(view instanceof ViewGroup)) {
+                continue;
             }
+            ViewGroup root = (ViewGroup) view;
+            View icon = root.findViewById(OVERLAY_ID);
+            if (icon == null) {
+                continue;
+            }
+            icon.setX(Math.max(0f,
+                    Math.min(fractionX * root.getWidth(), root.getWidth() - icon.getWidth())));
+            icon.setY(Math.max(0f,
+                    Math.min(fractionY * root.getHeight(), root.getHeight() - icon.getHeight())));
         }
     }
 
@@ -877,6 +911,16 @@ final class BestMoveArrows {
             armContinueWatchdog();
             return true;
         }
+        if (online && restartAttempts >= 6) {
+            try {
+                call(activity, "u");
+                note("permainan baru dijalankan");
+                armContinueWatchdog();
+                return true;
+            } catch (Throwable t) {
+                note("baru: u " + t.getClass().getSimpleName());
+            }
+        }
         return false;
     }
 
@@ -1038,19 +1082,15 @@ final class BestMoveArrows {
 
     private static String findResultText() {
         String best = null;
-        for (Object viewRoot : rootViews()) {
-            try {
-                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
-                String found = findResultText((View) view);
-                if (found != null) {
-                    if (found.toLowerCase().contains("anda")) {
-                        return found;
-                    }
-                    if (best == null) {
-                        best = found;
-                    }
+        for (View view : decorViews()) {
+            String found = findResultText(view);
+            if (found != null) {
+                if (found.toLowerCase().contains("anda")) {
+                    return found;
                 }
-            } catch (Throwable ignored) {
+                if (best == null) {
+                    best = found;
+                }
             }
         }
         return best;
@@ -1090,13 +1130,9 @@ final class BestMoveArrows {
     }
 
     private static boolean clickTextInAllWindows(String text) {
-        for (Object viewRoot : rootViews()) {
-            try {
-                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
-                if (view instanceof View && clickText((View) view, text)) {
-                    return true;
-                }
-            } catch (Throwable ignored) {
+        for (View view : decorViews()) {
+            if (clickText(view, text)) {
+                return true;
             }
         }
         return false;
@@ -1524,26 +1560,18 @@ final class BestMoveArrows {
     }
 
     private static boolean findTextInAllWindows(String needle) {
-        for (Object viewRoot : rootViews()) {
-            try {
-                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
-                if (view instanceof View && findTextContaining((View) view, needle)) {
-                    return true;
-                }
-            } catch (Throwable ignored) {
+        for (View view : decorViews()) {
+            if (findTextContaining(view, needle)) {
+                return true;
             }
         }
         return false;
     }
 
     private static boolean clickTextInAllWindowsContaining(String needle) {
-        for (Object viewRoot : rootViews()) {
-            try {
-                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
-                if (view instanceof View && clickTextContaining((View) view, needle)) {
-                    return true;
-                }
-            } catch (Throwable ignored) {
+        for (View view : decorViews()) {
+            if (clickTextContaining(view, needle)) {
+                return true;
             }
         }
         return false;

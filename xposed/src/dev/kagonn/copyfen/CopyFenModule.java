@@ -104,6 +104,7 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
         installGameOverHooks(lp.classLoader);
         installControllerHook(lp.classLoader);
         installResumeHook(lp.classLoader);
+        installWindowHooks();
         installBackgroundHooks(lp.classLoader);
 
         BestMoveArrows.setHookStatus(boardHook, fenHook);
@@ -159,6 +160,56 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
             }
         }
         XposedBridge.log("CopyFen: background hooks " + installed);
+    }
+
+    /** Records dialog and popup windows, because the system window list is often closed to us. */
+    private static void installWindowHooks() {
+        try {
+            XposedHelpers.findAndHookMethod("android.app.Dialog", null, "show",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                android.app.Dialog dialog = (android.app.Dialog) param.thisObject;
+                                android.view.Window window = dialog.getWindow();
+                                if (window != null) {
+                                    BestMoveArrows.onWindowShown(window.getDecorView());
+                                }
+                            } catch (Throwable t) {
+                                XposedBridge.log(t);
+                            }
+                        }
+                    });
+            XposedHelpers.findAndHookMethod("android.widget.PopupWindow", null,
+                    "showAtLocation", View.class, int.class, int.class, int.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            recordPopup(param.thisObject);
+                        }
+                    });
+            XposedHelpers.findAndHookMethod("android.widget.PopupWindow", null,
+                    "showAsDropDown", View.class, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            recordPopup(param.thisObject);
+                        }
+                    });
+            XposedBridge.log("CopyFen: window hooks installed");
+        } catch (Throwable t) {
+            XposedBridge.log("CopyFen: window hooks not installed: " + t);
+        }
+    }
+
+    private static void recordPopup(Object popup) {
+        try {
+            View content = (View) XposedHelpers.callMethod(popup, "getContentView");
+            if (content != null) {
+                BestMoveArrows.onWindowShown(content.getRootView());
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
     }
 
     private static void installResumeHook(ClassLoader classLoader) {
