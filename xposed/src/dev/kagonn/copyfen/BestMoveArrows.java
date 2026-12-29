@@ -89,6 +89,14 @@ final class BestMoveArrows {
     private static volatile String puzzleScheduledKey;
     private static volatile long lastPuzzleNext;
     private static volatile long lastNextScan;
+    private static volatile String lastPanel = "-";
+    private static volatile boolean lastDialog;
+    private static volatile String restartNote = "-";
+    private static volatile int drawCount;
+    private static volatile String boardClass = "-";
+    private static volatile boolean dialogWatchRunning;
+    private static volatile Context appContext;
+    private static volatile long lastDialogRestart;
     private static volatile String lastAppliedKey;
     private static volatile String scheduledKey;
     private static volatile long positionSetAt;
@@ -159,6 +167,10 @@ final class BestMoveArrows {
                 + "\nPuzzle otomatis: "
                 + (Settings.autoPuzzle(context) ? "aktif" : "nonaktif")
                 + "\nAnalisa: " + StockfishEngine.get(context).lastInfo()
+                + "\nPapan: " + boardClass + " (" + drawCount + " gambar)"
+                + "\nPanel: " + lastPanel
+                + "\nDialog: " + (lastDialog ? "ya" : "tidak")
+                + "\nRestart: " + restartNote
                 + "\n" + puzzleLine()
                 + "\nEngine: " + StockfishEngine.get(context).status();
     }
@@ -186,6 +198,7 @@ final class BestMoveArrows {
         }
         boardRef = new WeakReference<View>(board);
         activityRef = new WeakReference<Activity>(activity);
+        appContext = activity.getApplicationContext();
         appLoader = board.getClass().getClassLoader();
         updateCellMap(board, fen);
         startHeartbeat();
@@ -202,12 +215,15 @@ final class BestMoveArrows {
             return;
         }
         lastActivity = activity.getClass().getName();
+        boardClass = board.getClass().getSimpleName();
+        drawCount++;
         if (!isGameActivity(activity)) {
             maybeAutoNewGame(activity, board);
             return;
         }
         boardRef = new WeakReference<View>(board);
         activityRef = new WeakReference<Activity>(activity);
+        appContext = activity.getApplicationContext();
         appLoader = board.getClass().getClassLoader();
         startHeartbeat();
 
@@ -474,9 +490,11 @@ final class BestMoveArrows {
             return;
         }
         final View added = icon;
-        icon.post(new Runnable() {
+        placeWhenReady(activity, root, added, board, size, 10);
+        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
-            public void run() {
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
                 positionOverlay(activity, root, added, board, size);
             }
         });
@@ -507,6 +525,24 @@ final class BestMoveArrows {
             } catch (Throwable ignored) {
             }
         }
+    }
+
+    /** Places the icon once the window has a size, retrying while it is still empty. */
+    private static void placeWhenReady(final Activity activity, final ViewGroup root,
+                                       final View icon, final View board, final int size,
+                                       final int tries) {
+        icon.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (root.getWidth() <= 0 || root.getHeight() <= 0) {
+                    if (tries > 0) {
+                        placeWhenReady(activity, root, icon, board, size, tries - 1);
+                    }
+                    return;
+                }
+                positionOverlay(activity, root, icon, board, size);
+            }
+        }, 100);
     }
 
     private static void positionOverlay(Activity activity, ViewGroup root, View icon,
@@ -759,6 +795,7 @@ final class BestMoveArrows {
         restartAttempts = 0;
         long delay = Settings.newGameDelayMs(activity);
         note("baru: mulai dalam " + delay + " ms");
+        restartNote = "menunggu " + delay + " ms";
         Runnable restart = new Runnable() {
             @Override
             public void run() {
@@ -775,6 +812,9 @@ final class BestMoveArrows {
                 }
                 if (!done) {
                     note("permainan baru gagal");
+                    restartNote = "gagal";
+                } else {
+                    restartNote = "ok";
                 }
                 newGameScheduled = false;
             }
@@ -912,11 +952,14 @@ final class BestMoveArrows {
 
     /** Counts a finished game from the wording of the result panel. */
     private static void countPanelResult(View board, String text) {
-        if (text == null || !markCounted()) {
-            return;
-        }
         Context context = board.getContext();
-        if (context == null) {
+        if (context != null) {
+            countPanelResult(context, text);
+        }
+    }
+
+    private static void countPanelResult(Context context, String text) {
+        if (text == null || context == null || !markCounted()) {
             return;
         }
         String lower = text.toLowerCase(java.util.Locale.ROOT);
@@ -1140,13 +1183,18 @@ final class BestMoveArrows {
             return;
         }
         String panel = findResultText();
-        if (isResultPanel(panel) && (game || gameOverDialog(activity))) {
+        boolean dialog = gameOverDialog(activity);
+        lastPanel = panel == null ? "-" : panel;
+        lastDialog = dialog;
+        if (isResultPanel(panel) || (!game && dialog)) {
             note("selesai (panel): " + panel);
             gameState = 1;
             finishedKey = currentKey;
             finishedAt = SystemClock.elapsedRealtime();
-            lastResult = panel;
-            countPanelResult(board, panel);
+            if (panel != null) {
+                lastResult = panel;
+                countPanelResult(board, panel);
+            }
             if (Settings.autoNewGame(activity)) {
                 scheduleRestart(activity);
             }
@@ -1155,7 +1203,7 @@ final class BestMoveArrows {
         if (!game) {
             // Online games live in a long lived activity, so the "already restarted"
             // guard has to be released once the dialog is gone.
-            if (panel == null && !newGameScheduled) {
+            if (!dialog && !newGameScheduled) {
                 restartedFor = null;
             }
             return;
@@ -1296,6 +1344,92 @@ final class BestMoveArrows {
         }
         lastPuzzleNext = now;
         clickPuzzleNext(activity);
+    }
+
+    /** Application context of the host app, cached because the watcher has no activity. */
+    private static Context hostContext() {
+        Context context = appContext;
+        if (context != null) {
+            return context;
+        }
+        try {
+            Class<?> activityThread = Class.forName("android.app.ActivityThread");
+            Object application = activityThread.getMethod("currentApplication").invoke(null);
+            if (application instanceof Context) {
+                appContext = (Context) application;
+                return appContext;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    static void startDialogWatch() {
+        if (dialogWatchRunning) {
+            return;
+        }
+        dialogWatchRunning = true;
+        MAIN.postDelayed(DIALOG_WATCH, 1200);
+    }
+
+    private static final Runnable DIALOG_WATCH = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                watchResultDialog();
+            } catch (Throwable t) {
+                XposedBridge.log(t);
+            }
+            MAIN.postDelayed(this, 700);
+        }
+    };
+
+    /** Starts a new game whenever an end-of-game dialog is on screen, from any window. */
+    private static void watchResultDialog() {
+        Context app = hostContext();
+        if (app == null || !Settings.autoNewGame(app)) {
+            return;
+        }
+        boolean dialog = gameOverDialogAnyWindow();
+        lastDialog = dialog;
+        if (!dialog) {
+            return;
+        }
+        String panel = findResultText();
+        lastPanel = panel == null ? "-" : panel;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastDialogRestart < 4000) {
+            return;
+        }
+        lastDialogRestart = now;
+        gameState = 1;
+        finishedKey = currentKey;
+        finishedAt = now;
+        if (panel != null) {
+            lastResult = panel;
+            countPanelResult(app, panel);
+        }
+        boolean clicked = clickRestartAnyWindow();
+        restartNote = clicked ? "dialog" : "tombol tidak ada";
+        note(clicked ? "baru: dialog" : "baru: tombol tidak ada");
+    }
+
+    private static boolean gameOverDialogAnyWindow() {
+        for (String label : RESTART_LABELS) {
+            if (findTextInAllWindows(label)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean clickRestartAnyWindow() {
+        for (String label : RESTART_LABELS) {
+            if (clickTextInAllWindowsContaining(label)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** True when the end-of-game dialog with its restart buttons is on screen. */
