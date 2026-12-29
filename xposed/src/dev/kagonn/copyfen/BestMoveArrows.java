@@ -15,6 +15,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.FrameLayout;
 
 import java.lang.ref.WeakReference;
@@ -102,6 +103,10 @@ final class BestMoveArrows {
                     new java.util.ArrayList<WeakReference<View>>());
     private static volatile long lastDialogRestart;
     private static volatile long lastWatchLog;
+    private static volatile boolean overlayAnswered;
+    private static volatile long overlayAnswerAt;
+    private static volatile long lastPing;
+    private static volatile String lastSelesaiLog = "";
     private static volatile String lastAppliedKey;
     private static volatile String scheduledKey;
     private static volatile long positionSetAt;
@@ -343,6 +348,16 @@ final class BestMoveArrows {
                     }
                 }
             };
+            BroadcastReceiver overlayState = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context ignored, Intent intent) {
+                    if (intent != null) {
+                        setSystemOverlayRunning(intent.getBooleanExtra("running", false));
+                    }
+                }
+            };
+            app.registerReceiver(overlayState,
+                    new IntentFilter("dev.kagonn.copyfen.OVERLAY_STATE"));
             IntentFilter filter = new IntentFilter("dev.kagonn.copyfen.SHOW_SETTINGS");
             if (Build.VERSION.SDK_INT >= 33) {
                 Context.class.getMethod("registerReceiver", BroadcastReceiver.class,
@@ -415,13 +430,69 @@ final class BestMoveArrows {
             decor = (ViewGroup) activity.getWindow().getDecorView();
         } catch (Throwable ignored) {
         }
-        attachIcon(activity, decor, board);
+        java.util.List<View> windows = new java.util.ArrayList<View>();
+        if (decor != null) {
+            windows.add(decor);
+        }
         for (View view : decorViews()) {
-            if (view instanceof ViewGroup && view != decor) {
-                attachIcon(activity, (ViewGroup) view, board);
+            if (view != decor && view.isAttachedToWindow()) {
+                windows.add(view);
             }
         }
+        ViewGroup target = null;
+        for (int i = windows.size() - 1; i >= 0; i--) {
+            View view = windows.get(i);
+            if (!(view instanceof ViewGroup) || isSettingsWindow(view)) {
+                continue;
+            }
+            if (view.getWidth() > 0 && view.getHeight() > 0) {
+                target = (ViewGroup) view;
+                break;
+            }
+        }
+        for (View view : windows) {
+            if (view instanceof ViewGroup && view != target) {
+                removeIcon((ViewGroup) view);
+            }
+        }
+        if (systemOverlayActive()) {
+            if (target != null) {
+                removeIcon(target);
+            }
+            return;
+        }
+        if (target == null) {
+            return;
+        }
+        attachIcon(activity, target, board);
         liftIcons();
+    }
+
+    private static void removeIcon(ViewGroup root) {
+        View icon = root.findViewById(OVERLAY_ID);
+        if (icon == null) {
+            return;
+        }
+        ViewParent parent = icon.getParent();
+        if (parent instanceof ViewGroup) {
+            ((ViewGroup) parent).removeView(icon);
+        }
+    }
+
+    private static boolean isSettingsWindow(View root) {
+        return containsText(root, "Pengaturan panah");
+    }
+
+    /** True while the module app's own floating icon answers, so ours would be a duplicate. */
+    private static boolean systemOverlayActive() {
+        return overlayAnswered
+                && SystemClock.elapsedRealtime() - overlayAnswerAt < 15000;
+    }
+
+    static void setSystemOverlayRunning(boolean running) {
+        overlayAnswered = running;
+        overlayAnswerAt = SystemClock.elapsedRealtime();
+        Debug.log("ikon", "ikon sistem=" + running);
     }
 
     /** Decor view of every window we know of: dialogs and popups included. */
@@ -485,7 +556,16 @@ final class BestMoveArrows {
 
     /** Keeps every copy of the icon on top of panels added after it. */
     private static void liftIcons() {
-        for (View view : decorViews()) {
+        java.util.List<View> windows = new java.util.ArrayList<View>();
+        Activity current = currentActivityRef == null ? null : currentActivityRef.get();
+        if (current != null) {
+            try {
+                windows.add(current.getWindow().getDecorView());
+            } catch (Throwable ignored) {
+            }
+        }
+        windows.addAll(decorViews());
+        for (View view : windows) {
             if (view instanceof ViewGroup) {
                 View icon = ((ViewGroup) view).findViewById(OVERLAY_ID);
                 if (icon != null) {
@@ -1256,8 +1336,10 @@ final class BestMoveArrows {
         boolean dialog = gameOverDialog(activity);
         lastPanel = panel == null ? "-" : panel;
         lastDialog = dialog;
-        if (panel != null || dialog) {
-            Debug.log("selesai", "panel=" + panel + " dialog=" + dialog + " layar=" + name);
+        String selesai = "panel=" + panel + " dialog=" + dialog + " layar=" + name;
+        if ((panel != null || dialog) && !selesai.equals(lastSelesaiLog)) {
+            lastSelesaiLog = selesai;
+            Debug.log("selesai", selesai);
         }
         if (isResultPanel(panel) || (!game && dialog)) {
             note("selesai (panel): " + panel);
@@ -1437,6 +1519,17 @@ final class BestMoveArrows {
         return null;
     }
 
+    private static void pingModuleApp() {
+        Context app = hostContext();
+        if (app == null) {
+            return;
+        }
+        Intent ping = new Intent("dev.kagonn.copyfen.PING");
+        ping.setPackage("dev.kagonn.copyfen");
+        ping.putExtra("token", "copyfen-3.14");
+        app.sendBroadcast(ping);
+    }
+
     static void startDialogWatch() {
         if (dialogWatchRunning) {
             return;
@@ -1450,6 +1543,10 @@ final class BestMoveArrows {
         public void run() {
             try {
                 long now = SystemClock.elapsedRealtime();
+                if (now - lastPing > 10000) {
+                    lastPing = now;
+                    pingModuleApp();
+                }
                 if (now - lastWatchLog > 10000) {
                     lastWatchLog = now;
                     Debug.log("pantau", "layar=" + lastActivity + " jendela="

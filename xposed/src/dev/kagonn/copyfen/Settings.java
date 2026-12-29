@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -115,6 +116,11 @@ final class Settings {
         return prefs(context).getBoolean(KEY_AUTO_NEW_GAME, false);
     }
 
+    static void setAutoNewGame(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_AUTO_NEW_GAME, value).apply();
+        Debug.log("setelan", "autoBaru=" + value);
+    }
+
     static int newGameDelayMs(Context context) {
         return clamp(prefs(context).getInt(KEY_NEW_GAME_DELAY, DEFAULT_NEW_GAME_DELAY_MS),
                 0, MAX_NEW_GAME_DELAY_MS);
@@ -205,6 +211,7 @@ final class Settings {
         }
         dialogOpen = true;
         final SharedPreferences prefs = prefs(context);
+        Debug.log("setelan", "buka autoBaru=" + prefs.getBoolean(KEY_AUTO_NEW_GAME, false));
         int padding = dp(context, 20);
 
         LinearLayout box = new LinearLayout(context);
@@ -239,6 +246,12 @@ final class Settings {
         final CheckBox autoNew = new CheckBox(context);
         autoNew.setText("Mulai permainan baru otomatis setelah selesai");
         autoNew.setChecked(autoNewGame(context));
+        autoNew.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton button, boolean checked) {
+                setAutoNewGame(button.getContext(), checked);
+            }
+        });
         box.addView(autoNew);
 
         final TextView newGameLabel = new TextView(context);
@@ -442,7 +455,7 @@ final class Settings {
                     clipboard.setPrimaryClip(
                             android.content.ClipData.newPlainText("CopyFen log",
                                     BestMoveArrows.diagnostics(v.getContext())
-                                            + "\n--- log ---\n" + Debug.dump(200)));
+                                            + "\n--- log ---\n" + Debug.dump(1000)));
                     Toast.makeText(v.getContext(), "Log disalin", Toast.LENGTH_SHORT).show();
                 } catch (Throwable t) {
                     Toast.makeText(v.getContext(), "Gagal menyalin", Toast.LENGTH_SHORT).show();
@@ -466,12 +479,15 @@ final class Settings {
                 .setPositiveButton("Simpan", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
+                        Debug.log("setelan", "simpan autoBaru="
+                                + prefs.getBoolean(KEY_AUTO_NEW_GAME, false));
                         prefs.edit()
                                 .putBoolean(KEY_ARROWS, enable.isChecked())
                                 .putBoolean(KEY_AUTO, auto.isChecked())
                                 .putInt(KEY_MIN_MOVE_MS,
                                         minMove.getProgress() * MIN_MOVE_STEP_MS)
-                                .putBoolean(KEY_AUTO_NEW_GAME, autoNew.isChecked())
+                                .putBoolean(KEY_AUTO_NEW_GAME,
+                                        prefs.getBoolean(KEY_AUTO_NEW_GAME, false))
                                 .putInt(KEY_NEW_GAME_DELAY,
                                         newGameDelay.getProgress() * NEW_GAME_DELAY_STEP_MS)
                                 .putBoolean(KEY_AUTO_PUZZLE, autoPuzzle.isChecked())

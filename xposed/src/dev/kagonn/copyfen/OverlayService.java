@@ -29,6 +29,8 @@ public final class OverlayService extends Service {
     private static final String ACTION_SETTINGS = "dev.kagonn.copyfen.SHOW_SETTINGS";
     private static final String ACTION_COMMAND = "dev.kagonn.copyfen.CMD";
     private static final String ACTION_STATE = "dev.kagonn.copyfen.STATE";
+    private static final String ACTION_PING = "dev.kagonn.copyfen.PING";
+    private static final String ACTION_OVERLAY_STATE = "dev.kagonn.copyfen.OVERLAY_STATE";
     private static final String TOKEN = "copyfen-3.14";
     private static final String CHANNEL = "copyfen_overlay";
     private static final int NOTIFICATION_ID = 77;
@@ -84,6 +86,21 @@ public final class OverlayService extends Service {
         }
     };
 
+    private final BroadcastReceiver pingReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            sendOverlayState(true);
+        }
+    };
+
+    private void sendOverlayState(boolean running) {
+        Intent state = new Intent(ACTION_OVERLAY_STATE);
+        state.setPackage(HOST_PACKAGE);
+        state.putExtra("token", TOKEN);
+        state.putExtra("running", running);
+        sendBroadcast(state);
+    }
+
     private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -107,14 +124,21 @@ public final class OverlayService extends Service {
         super.onCreate();
         startForeground(NOTIFICATION_ID, buildNotification());
         registerReceiver(stateReceiver, new IntentFilter(ACTION_STATE));
+        registerReceiver(pingReceiver, new IntentFilter(ACTION_PING));
         showIcon();
+        sendOverlayState(true);
     }
 
     @Override
     public void onDestroy() {
         hidePanel();
+        sendOverlayState(false);
         try {
             unregisterReceiver(stateReceiver);
+        } catch (Throwable ignored) {
+        }
+        try {
+            unregisterReceiver(pingReceiver);
         } catch (Throwable ignored) {
         }
         if (windowManager != null && icon != null) {
