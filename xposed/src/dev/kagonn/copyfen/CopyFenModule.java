@@ -108,6 +108,7 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
         installBackgroundHooks(lp.classLoader);
 
         BestMoveArrows.setHookStatus(boardHook, fenHook);
+        Debug.log("init", "hook papan=" + boardHook + " setFen=" + fenHook);
     }
 
     /**
@@ -205,6 +206,7 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
         try {
             View content = (View) XposedHelpers.callMethod(popup, "getContentView");
             if (content != null) {
+                Debug.log("jendela", "popup " + content.getClass().getSimpleName());
                 BestMoveArrows.onWindowShown(content.getRootView());
             }
         } catch (Throwable t) {

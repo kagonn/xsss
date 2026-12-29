@@ -19,6 +19,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 /** Module settings, stored in the host app's private preferences. */
 final class Settings {
@@ -397,6 +398,64 @@ final class Settings {
             }
         });
         box.addView(analyze);
+
+        TextView logLabel = new TextView(context);
+        logLabel.setText("Log alur (terbaru di bawah)");
+        logLabel.setPadding(0, dp(context, 14), 0, dp(context, 4));
+        box.addView(logLabel);
+
+        final TextView logView = new TextView(context);
+        logView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        logView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        logView.setText(Debug.dump(60));
+        ScrollView logScroll = new ScrollView(context);
+        logScroll.addView(logView);
+        box.addView(logScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 220)));
+
+        LinearLayout logButtons = new LinearLayout(context);
+        logButtons.setOrientation(LinearLayout.HORIZONTAL);
+        Button refreshLog = new Button(context);
+        refreshLog.setText("Segarkan");
+        Button copyLog = new Button(context);
+        copyLog.setText("Salin");
+        Button clearLog = new Button(context);
+        clearLog.setText("Bersihkan");
+        logButtons.addView(refreshLog);
+        logButtons.addView(copyLog);
+        logButtons.addView(clearLog);
+        box.addView(logButtons);
+
+        refreshLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                logView.setText(Debug.dump(60));
+            }
+        });
+        copyLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager) v.getContext()
+                                    .getSystemService(Context.CLIPBOARD_SERVICE);
+                    clipboard.setPrimaryClip(
+                            android.content.ClipData.newPlainText("CopyFen log",
+                                    BestMoveArrows.diagnostics(v.getContext())
+                                            + "\n--- log ---\n" + Debug.dump(200)));
+                    Toast.makeText(v.getContext(), "Log disalin", Toast.LENGTH_SHORT).show();
+                } catch (Throwable t) {
+                    Toast.makeText(v.getContext(), "Gagal menyalin", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        clearLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Debug.clear();
+                logView.setText(Debug.dump(60));
+            }
+        });
 
         ScrollView scroll = new ScrollView(context);
         scroll.addView(box);

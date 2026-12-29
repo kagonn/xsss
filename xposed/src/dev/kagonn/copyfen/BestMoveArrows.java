@@ -93,6 +93,7 @@ final class BestMoveArrows {
     private static volatile boolean lastDialog;
     private static volatile String restartNote = "-";
     private static volatile int drawCount;
+    private static volatile long lastDrawLog;
     private static volatile String boardClass = "-";
     private static volatile boolean dialogWatchRunning;
     private static volatile Context appContext;
@@ -100,6 +101,7 @@ final class BestMoveArrows {
             java.util.Collections.synchronizedList(
                     new java.util.ArrayList<WeakReference<View>>());
     private static volatile long lastDialogRestart;
+    private static volatile long lastWatchLog;
     private static volatile String lastAppliedKey;
     private static volatile String scheduledKey;
     private static volatile long positionSetAt;
@@ -221,6 +223,12 @@ final class BestMoveArrows {
         lastActivity = activity.getClass().getName();
         boardClass = board.getClass().getSimpleName();
         drawCount++;
+        long drawNow = SystemClock.uptimeMillis();
+        if (drawNow - lastDrawLog > 5000) {
+            lastDrawLog = drawNow;
+            Debug.log("papan", lastActivity + " gambar=" + drawCount
+                    + " fen=" + (currentFen == null ? "-" : currentFen));
+        }
         if (!isGameActivity(activity)) {
             maybeAutoNewGame(activity, board);
             return;
@@ -452,6 +460,8 @@ final class BestMoveArrows {
         if (decor == null) {
             return;
         }
+        Debug.log("jendela", "tampil " + decor.getClass().getSimpleName()
+                + " (" + decorViews().size() + " jendela)");
         registerWindow(decor);
         MAIN.postDelayed(new Runnable() {
             @Override
@@ -771,6 +781,7 @@ final class BestMoveArrows {
 
     private static void note(String action) {
         lastAction = action;
+        Debug.log("aksi", action);
     }
 
     private static final long HEARTBEAT_MS = 500;
@@ -889,6 +900,9 @@ final class BestMoveArrows {
     /** Restarts through the activity method, else through the app's own buttons. */
     private static boolean tryRestart(Activity activity) {
         captureResultPanel();
+        Debug.log("restart", "percobaan " + (restartAttempts + 1) + " layar="
+                + activity.getClass().getSimpleName()
+                + " jendela=" + decorViews().size());
         String name = activity.getClass().getName();
         boolean online = name.endsWith("GameOnlineActivity") || name.endsWith("MainActivity");
         if (!online && restartAttempts == 0) {
@@ -1242,6 +1256,9 @@ final class BestMoveArrows {
         boolean dialog = gameOverDialog(activity);
         lastPanel = panel == null ? "-" : panel;
         lastDialog = dialog;
+        if (panel != null || dialog) {
+            Debug.log("selesai", "panel=" + panel + " dialog=" + dialog + " layar=" + name);
+        }
         if (isResultPanel(panel) || (!game && dialog)) {
             note("selesai (panel): " + panel);
             gameState = 1;
@@ -1432,6 +1449,13 @@ final class BestMoveArrows {
         @Override
         public void run() {
             try {
+                long now = SystemClock.elapsedRealtime();
+                if (now - lastWatchLog > 10000) {
+                    lastWatchLog = now;
+                    Debug.log("pantau", "layar=" + lastActivity + " jendela="
+                            + decorViews().size() + " gambar=" + drawCount
+                            + " dialog=" + lastDialog + " panel=" + lastPanel);
+                }
                 watchResultDialog();
             } catch (Throwable t) {
                 XposedBridge.log(t);
@@ -1606,6 +1630,14 @@ final class BestMoveArrows {
     }
 
     private static boolean clickTextContaining(View root, String needle) {
+        if (clickTextContainingInner(root, needle)) {
+            Debug.log("klik", needle);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean clickTextContainingInner(View root, String needle) {
         if (root == null) {
             return false;
         }
@@ -1872,6 +1904,7 @@ final class BestMoveArrows {
         currentFen = fen;
         currentKey = key;
         positionSetAt = SystemClock.uptimeMillis();
+        Debug.log("posisi", key);
         if (!appForeground && Settings.backgroundSound(activity)) {
             playMoveSound(activity);
         }
