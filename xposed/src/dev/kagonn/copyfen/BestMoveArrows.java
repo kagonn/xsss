@@ -203,6 +203,7 @@ final class BestMoveArrows {
         }
         lastActivity = activity.getClass().getName();
         if (!isGameActivity(activity)) {
+            maybeAutoNewGame(activity, board);
             return;
         }
         boardRef = new WeakReference<View>(board);
@@ -787,13 +788,15 @@ final class BestMoveArrows {
     }
 
     private static final String[] CONTINUE_LABELS = {"Lanjutkan", "Teruskan", "Continue"};
+    private static final String[] RESTART_LABELS = {"Permainan Baru", "Main Ulang"};
     private static final String[] NEXT_PUZZLE_LABELS = {
             "Berikutnya", "Selanjutnya", "Teka-teki berikutnya", "Puzzle berikutnya", "Next"};
 
     /** Restarts through the activity method, else through the app's own buttons. */
     private static boolean tryRestart(Activity activity) {
         captureResultPanel();
-        boolean online = activity.getClass().getName().endsWith("GameOnlineActivity");
+        String name = activity.getClass().getName();
+        boolean online = name.endsWith("GameOnlineActivity") || name.endsWith("MainActivity");
         if (!online && restartAttempts == 0) {
             try {
                 call(activity, "u");
@@ -1128,14 +1131,16 @@ final class BestMoveArrows {
 
     private static void maybeAutoNewGame(Activity activity, View board) {
         String name = activity.getClass().getName();
-        if (!name.endsWith("GameComputerActivity") && !name.endsWith("GameGuestActivity")
-                && !name.endsWith("GameOnlineActivity")) {
+        boolean game = name.endsWith("GameComputerActivity") || name.endsWith("GameGuestActivity")
+                || name.endsWith("GameOnlineActivity");
+        boolean online = game || name.endsWith("MainActivity");
+        if (!online) {
             gameState = 0;
             finishedKey = null;
             return;
         }
         String panel = findResultText();
-        if (isResultPanel(panel)) {
+        if (isResultPanel(panel) && (game || gameOverDialog(activity))) {
             note("selesai (panel): " + panel);
             gameState = 1;
             finishedKey = currentKey;
@@ -1144,6 +1149,14 @@ final class BestMoveArrows {
             countPanelResult(board, panel);
             if (Settings.autoNewGame(activity)) {
                 scheduleRestart(activity);
+            }
+            return;
+        }
+        if (!game) {
+            // Online games live in a long lived activity, so the "already restarted"
+            // guard has to be released once the dialog is gone.
+            if (panel == null && !newGameScheduled) {
+                restartedFor = null;
             }
             return;
         }
@@ -1283,6 +1296,22 @@ final class BestMoveArrows {
         }
         lastPuzzleNext = now;
         clickPuzzleNext(activity);
+    }
+
+    /** True when the end-of-game dialog with its restart buttons is on screen. */
+    private static boolean gameOverDialog(Activity activity) {
+        for (String label : RESTART_LABELS) {
+            try {
+                if (findTextContaining(activity.getWindow().getDecorView(), label)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (findTextInAllWindows(label)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** True when the app shows the button that loads the next puzzle. */
