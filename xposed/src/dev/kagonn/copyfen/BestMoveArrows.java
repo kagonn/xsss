@@ -413,6 +413,7 @@ final class BestMoveArrows {
             } catch (Throwable ignored) {
             }
         }
+        liftIcons();
     }
 
     private static java.util.List<?> rootViews() {
@@ -428,6 +429,22 @@ final class BestMoveArrows {
         } catch (Throwable ignored) {
         }
         return java.util.Collections.emptyList();
+    }
+
+    /** Keeps every copy of the icon on top of panels added after it. */
+    private static void liftIcons() {
+        for (Object viewRoot : rootViews()) {
+            try {
+                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
+                if (view instanceof ViewGroup) {
+                    View icon = ((ViewGroup) view).findViewById(OVERLAY_ID);
+                    if (icon != null) {
+                        icon.bringToFront();
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static void attachIcon(final Activity activity, final ViewGroup root, final View board) {
@@ -490,6 +507,7 @@ final class BestMoveArrows {
             return;
         }
         final View added = icon;
+        icon.bringToFront();
         placeWhenReady(activity, root, added, board, size, 10);
         root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
@@ -550,6 +568,8 @@ final class BestMoveArrows {
         if (root == null) {
             return;
         }
+        // Panels are added to the same window after the icon, so lift it again.
+        icon.bringToFront();
         int width = root.getWidth();
         int height = root.getHeight();
         if (width <= 0 || height <= 0) {
