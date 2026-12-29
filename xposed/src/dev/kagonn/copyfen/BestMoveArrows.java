@@ -98,6 +98,7 @@ final class BestMoveArrows {
     private static volatile String boardClass = "-";
     private static volatile boolean dialogWatchRunning;
     private static volatile Context appContext;
+    private static WeakReference<Activity> lastActivityRef;
     private static final java.util.List<WeakReference<View>> extraWindows =
             java.util.Collections.synchronizedList(
                     new java.util.ArrayList<WeakReference<View>>());
@@ -315,6 +316,8 @@ final class BestMoveArrows {
             return;
         }
         currentActivityRef = new WeakReference<Activity>(activity);
+        lastActivityRef = new WeakReference<Activity>(activity);
+        Debug.attach(activity.getApplicationContext());
         appForeground = true;
         ensureSettingsReceiver(activity);
         startOverlaySync();
@@ -430,35 +433,15 @@ final class BestMoveArrows {
             decor = (ViewGroup) activity.getWindow().getDecorView();
         } catch (Throwable ignored) {
         }
-        java.util.List<View> windows = new java.util.ArrayList<View>();
-        if (decor != null) {
-            windows.add(decor);
-        }
         for (View view : decorViews()) {
-            if (view != decor && view.isAttachedToWindow()) {
-                windows.add(view);
-            }
-        }
-        ViewGroup target = null;
-        for (int i = windows.size() - 1; i >= 0; i--) {
-            View view = windows.get(i);
-            if (!(view instanceof ViewGroup) || isSettingsWindow(view)) {
-                continue;
-            }
-            if (view.getWidth() > 0 && view.getHeight() > 0) {
-                target = (ViewGroup) view;
-                break;
-            }
-        }
-        for (View view : windows) {
-            if (view instanceof ViewGroup && view != target) {
+            if (view != decor && view instanceof ViewGroup) {
                 removeIcon((ViewGroup) view);
             }
         }
-        if (target == null) {
+        if (decor == null) {
             return;
         }
-        attachIcon(activity, target, board);
+        attachIcon(activity, decor, board);
         liftIcons();
     }
 
@@ -795,7 +778,7 @@ final class BestMoveArrows {
                                 view.getY() / Math.max(1, root.getHeight()));
                         repositionAll(activity);
                     } else {
-                        Settings.showDialog(activity);
+                        Settings.showDialog(currentActivity());
                     }
                     return true;
                 case MotionEvent.ACTION_CANCEL:
@@ -1542,6 +1525,15 @@ final class BestMoveArrows {
         }
         lastPuzzleNext = now;
         clickPuzzleNext(activity);
+    }
+
+    /** The activity on screen right now, falling back to the one the icon was built with. */
+    private static Activity currentActivity() {
+        Activity activity = currentActivityRef == null ? null : currentActivityRef.get();
+        if (activity == null || activity.isFinishing()) {
+            activity = lastActivityRef == null ? null : lastActivityRef.get();
+        }
+        return activity;
     }
 
     /** Application context of the host app, cached because the watcher has no activity. */

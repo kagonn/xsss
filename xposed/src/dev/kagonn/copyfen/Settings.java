@@ -204,12 +204,25 @@ final class Settings {
     }
 
     private static volatile boolean dialogOpen;
+    private static java.lang.ref.WeakReference<AlertDialog> openDialog =
+            new java.lang.ref.WeakReference<AlertDialog>(null);
 
     static void showDialog(final Context context) {
-        if (dialogOpen) {
-            return;
+        AlertDialog previous = openDialog.get();
+        if (previous != null) {
+            boolean showing = false;
+            try {
+                showing = previous.isShowing();
+            } catch (Throwable ignored) {
+            }
+            if (showing) {
+                Debug.log("setelan", "sudah terbuka");
+                return;
+            }
+            openDialog = new java.lang.ref.WeakReference<AlertDialog>(null);
         }
         dialogOpen = true;
+        Debug.attach(context);
         final SharedPreferences prefs = prefs(context);
         Debug.log("setelan", "buka autoBaru=" + prefs.getBoolean(KEY_AUTO_NEW_GAME, false));
         int padding = dp(context, 20);
@@ -421,7 +434,7 @@ final class Settings {
         logView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         logView.setTypeface(android.graphics.Typeface.MONOSPACE);
         logView.setText(Debug.dump(60));
-        ScrollView logScroll = new ScrollView(context);
+        final ScrollView logScroll = new ScrollView(context);
         logScroll.addView(logView);
         box.addView(logScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 220)));
@@ -509,6 +522,13 @@ final class Settings {
             public void run() {
                 diagnostics.setText(coloredDiagnostics(context));
                 status.setText(engineLine(context));
+                logView.setText(Debug.dump(60));
+                logScroll.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        logScroll.fullScroll(View.FOCUS_DOWN);
+                    }
+                });
                 handler.postDelayed(this, 500);
             }
         };
@@ -525,11 +545,13 @@ final class Settings {
                 dialogOpen = false;
             }
         });
+        openDialog = new java.lang.ref.WeakReference<AlertDialog>(dialog);
         try {
             dialog.show();
         } catch (Throwable t) {
             dialogOpen = false;
-            throw new RuntimeException(t);
+            openDialog = new java.lang.ref.WeakReference<AlertDialog>(null);
+            Debug.log("setelan", "gagal tampil " + t.getClass().getSimpleName());
         }
     }
 
