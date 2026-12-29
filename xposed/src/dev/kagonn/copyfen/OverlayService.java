@@ -10,6 +10,7 @@ import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -27,6 +28,7 @@ public final class OverlayService extends Service {
     private WindowManager windowManager;
     private TextView icon;
     private WindowManager.LayoutParams params;
+    private long lastTap;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -128,7 +130,9 @@ public final class OverlayService extends Service {
                         windowManager.updateViewLayout(icon, params);
                         return true;
                     case MotionEvent.ACTION_UP:
-                        if (!moved) {
+                        long now = SystemClock.elapsedRealtime();
+                        if (!moved && now - lastTap > 700) {
+                            lastTap = now;
                             openSettings();
                         }
                         return true;

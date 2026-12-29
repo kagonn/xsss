@@ -164,7 +164,13 @@ final class Settings {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    private static volatile boolean dialogOpen;
+
     static void showDialog(final Context context) {
+        if (dialogOpen) {
+            return;
+        }
+        dialogOpen = true;
         final SharedPreferences prefs = prefs(context);
         int padding = dp(context, 20);
 
@@ -409,9 +415,15 @@ final class Settings {
             @Override
             public void onDismiss(DialogInterface ignored) {
                 handler.removeCallbacks(refresh);
+                dialogOpen = false;
             }
         });
-        dialog.show();
+        try {
+            dialog.show();
+        } catch (Throwable t) {
+            dialogOpen = false;
+            throw new RuntimeException(t);
+        }
     }
 
     private static String newGameText(int value) {

@@ -61,6 +61,9 @@ deliverables:
   broadcasts `dev.kagonn.copyfen.SHOW_SETTINGS` to the host and brings the app to
   the front; the module registers that receiver on the first resume and calls
   `Settings.showDialog`, or defers it until the next resume.
+- `Settings.showDialog` is guarded by a `dialogOpen` flag: repeated taps on the
+  floating icon used to stack one dialog per tap. The overlay icon also ignores
+  taps within 700 ms.
 - The settings dialog refreshes its diagnostics and the Stockfish status every
   500 ms while it is open, so FEN, arrow, engine state, last action and the
   heartbeat counter are live.
