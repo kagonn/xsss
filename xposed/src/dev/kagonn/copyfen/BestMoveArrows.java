@@ -87,6 +87,7 @@ final class BestMoveArrows {
     private static volatile boolean heartbeatRunning;
     private static volatile long heartbeats;
     private static volatile String puzzleScheduledKey;
+    private static volatile long lastPuzzleNext;
     private static volatile String lastAppliedKey;
     private static volatile String scheduledKey;
     private static volatile long positionSetAt;
@@ -772,6 +773,8 @@ final class BestMoveArrows {
     }
 
     private static final String[] CONTINUE_LABELS = {"Lanjutkan", "Teruskan", "Continue"};
+    private static final String[] NEXT_PUZZLE_LABELS = {
+            "Berikutnya", "Selanjutnya", "Teka-teki berikutnya", "Puzzle berikutnya", "Next"};
 
     /** Restarts through the activity method, else through the app's own buttons. */
     private static boolean tryRestart(Activity activity) {
@@ -1194,6 +1197,14 @@ final class BestMoveArrows {
                 if (!key.equals(currentKey)) {
                     return;
                 }
+                if (puzzleSolved(target) || puzzleHasNext(target)) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - lastPuzzleNext > 1500) {
+                        lastPuzzleNext = now;
+                        clickPuzzleNext(target);
+                    }
+                    return;
+                }
                 String uci = puzzleSolution(target);
                 if (uci == null) {
                     puzzleScheduledKey = null;
@@ -1208,6 +1219,139 @@ final class BestMoveArrows {
                 note("puzzle: " + uci);
             }
         }, delay);
+    }
+
+    /** True when every solution move of the puzzle has been played. */
+    private static boolean puzzleSolved(Activity activity) {
+        try {
+            Object live = XposedHelpers.getObjectField(activity, "e0");
+            Object state = live == null ? null : XposedHelpers.callMethod(live, "getValue");
+            if (state == null) {
+                return false;
+            }
+            Object solution = XposedHelpers.getObjectField(state, "m");
+            if (solution == null) {
+                return false;
+            }
+            Object moves = XposedHelpers.getObjectField(solution, "b");
+            if (!(moves instanceof java.util.List)) {
+                return false;
+            }
+            return XposedHelpers.getIntField(state, "l") >= ((java.util.List<?>) moves).size();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** True when the app shows the button that loads the next puzzle. */
+    private static boolean puzzleHasNext(Activity activity) {
+        for (String label : NEXT_PUZZLE_LABELS) {
+            try {
+                if (findTextContaining(activity.getWindow().getDecorView(), label)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (findTextInAllWindows(label)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void clickPuzzleNext(Activity activity) {
+        for (String label : NEXT_PUZZLE_LABELS) {
+            try {
+                if (clickTextContaining(activity.getWindow().getDecorView(), label)) {
+                    note("puzzle: " + label);
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (clickTextInAllWindowsContaining(label)) {
+                note("puzzle: " + label);
+                return;
+            }
+        }
+    }
+
+    private static boolean findTextInAllWindows(String needle) {
+        for (Object viewRoot : rootViews()) {
+            try {
+                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
+                if (view instanceof View && findTextContaining((View) view, needle)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    private static boolean clickTextInAllWindowsContaining(String needle) {
+        for (Object viewRoot : rootViews()) {
+            try {
+                Object view = viewRoot.getClass().getMethod("getView").invoke(viewRoot);
+                if (view instanceof View && clickTextContaining((View) view, needle)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    private static boolean findTextContaining(View root, String needle) {
+        if (root == null) {
+            return false;
+        }
+        if (root instanceof android.widget.TextView) {
+            CharSequence label = ((android.widget.TextView) root).getText();
+            String text = label == null ? "" : label.toString().trim();
+            if (!text.isEmpty() && root.isShown()
+                    && text.toLowerCase().contains(needle.toLowerCase())) {
+                return true;
+            }
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (findTextContaining(group.getChildAt(i), needle)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean clickTextContaining(View root, String needle) {
+        if (root == null) {
+            return false;
+        }
+        if (root instanceof android.widget.TextView) {
+            CharSequence label = ((android.widget.TextView) root).getText();
+            String text = label == null ? "" : label.toString().trim();
+            if (!text.isEmpty() && root.isShown() && root.isEnabled()
+                    && text.toLowerCase().contains(needle.toLowerCase())) {
+                View target = root;
+                while (target != null) {
+                    if (target.isClickable()) {
+                        return target.performClick();
+                    }
+                    android.view.ViewParent parent = target.getParent();
+                    target = parent instanceof View ? (View) parent : null;
+                }
+            }
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (clickTextContaining(group.getChildAt(i), needle)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Next solution move of the puzzle shown in a PuzzlesActivity, as UCI. */
