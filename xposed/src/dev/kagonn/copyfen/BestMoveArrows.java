@@ -80,6 +80,8 @@ final class BestMoveArrows {
     private static volatile String lastResult = "-";
     private static volatile String countedGame;
     private static volatile int gameState;
+    private static volatile String finishedKey;
+    private static volatile long finishedAt;
     private static volatile long countedAt;
     private static volatile String lastResultFen = "-";
     private static volatile boolean heartbeatRunning;
@@ -696,6 +698,18 @@ final class BestMoveArrows {
         MAIN.postDelayed(HEARTBEAT, HEARTBEAT_MS);
     }
 
+    /** True while the board still shows the position of a finished game. */
+    private static boolean gameFinished() {
+        if (gameState == 0) {
+            return false;
+        }
+        String key = currentKey;
+        if (key != null && finishedKey != null) {
+            return key.equals(finishedKey);
+        }
+        return SystemClock.elapsedRealtime() - finishedAt < 3000;
+    }
+
     /** Called by the game-over hooks of the app, the most reliable signal. */
     static void onGameOver(Activity activity) {
         if (activity == null) {
@@ -705,9 +719,12 @@ final class BestMoveArrows {
         if (!name.endsWith("GameComputerActivity") && !name.endsWith("GameGuestActivity")
                 && !name.endsWith("GameOnlineActivity")) {
             gameState = 0;
+            finishedKey = null;
             return;
         }
         gameState = 1;
+        finishedKey = currentKey;
+        finishedAt = SystemClock.elapsedRealtime();
         note("selesai (app)");
         if (Settings.autoNewGame(activity)) {
             scheduleRestart(activity);
@@ -1046,6 +1063,7 @@ final class BestMoveArrows {
         if (!name.endsWith("GameComputerActivity") && !name.endsWith("GameGuestActivity")
                 && !name.endsWith("GameOnlineActivity")) {
             gameState = 0;
+            finishedKey = null;
             return;
         }
         Object engine;
@@ -1080,10 +1098,13 @@ final class BestMoveArrows {
         gameState = state;
         engineState = String.valueOf(state);
         if (state == 0) {
+            finishedKey = null;
             newGameScheduled = false;
             restartedFor = null;
             return;
         }
+        finishedKey = currentKey;
+        finishedAt = SystemClock.elapsedRealtime();
         note("status=" + state);
         recordResult(board, state);
         if (Settings.autoNewGame(activity)) {
@@ -1215,7 +1236,7 @@ final class BestMoveArrows {
 
     private static void maybeAutoApply(Activity activity, String move) {
         String key = currentKey;
-        if (move == null || key == null || key.equals(lastAppliedKey) || gameState != 0) {
+        if (move == null || key == null || key.equals(lastAppliedKey) || gameFinished()) {
             return;
         }
         if (!Settings.autoPlay(activity)) {
@@ -1249,7 +1270,7 @@ final class BestMoveArrows {
                 if (!key.equals(currentKey) || key.equals(lastAppliedKey)) {
                     return;
                 }
-                if (!Settings.autoPlay(board.getContext()) || gameState != 0) {
+                if (!Settings.autoPlay(board.getContext()) || gameFinished()) {
                     return;
                 }
                 lastAppliedKey = key;
@@ -1411,7 +1432,7 @@ final class BestMoveArrows {
                 if (!Settings.arrowsEnabled(appContext) && !Settings.autoPlay(appContext)) {
                     continue;
                 }
-                if (gameState != 0) {
+                if (gameFinished()) {
                     log("game over, skip analysis");
                     continue;
                 }
