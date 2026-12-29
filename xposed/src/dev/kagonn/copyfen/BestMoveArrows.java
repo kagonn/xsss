@@ -917,13 +917,14 @@ final class BestMoveArrows {
             return;
         }
         String lower = text.toLowerCase(java.util.Locale.ROOT);
-        if (lower.contains("seri") || lower.contains("remis")
-                || lower.contains("draw") || lower.contains("stalemate")) {
-            Settings.recordDraw(context);
-        } else if (lower.contains("kalah") || lower.contains("lose")) {
+        if (lower.contains("kalah") || lower.contains("lose")) {
             Settings.recordLoss(context);
         } else if (lower.contains("menang") || lower.contains("win")) {
             Settings.recordWin(context);
+        } else if (lower.contains("seri") || lower.contains("remis")
+                || lower.contains("draw") || lower.contains("stalemate")
+                || lower.contains("meninggalkan") || lower.contains("abandon")) {
+            Settings.recordDraw(context);
         }
     }
 
@@ -1004,7 +1005,8 @@ final class BestMoveArrows {
                         || lower.contains("lose") || lower.contains("skakmat")
                         || lower.contains("waktu habis") || lower.contains("kehabisan waktu")
                         || lower.contains("stalemate") || lower.contains("menyerah")
-                        || lower.contains("resign") || lower.contains("time out")) {
+                        || lower.contains("resign") || lower.contains("time out")
+                        || lower.contains("meninggalkan") || lower.contains("abandon")) {
                     return text;
                 }
             }
