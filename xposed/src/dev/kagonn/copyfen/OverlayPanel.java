@@ -31,6 +31,7 @@ final class OverlayPanel {
     private final TextView score;
     private final TextView result;
     private final TextView detail;
+    private final TextView stats;
     private final TextView hint;
 
     OverlayPanel(Context context, Host host) {
@@ -100,6 +101,13 @@ final class OverlayPanel {
         detail.setPadding(0, dp(4), 0, 0);
         root.addView(detail);
 
+        stats = new TextView(context);
+        stats.setText("Menang 0  \u00b7  Seri 0  \u00b7  Kalah 0");
+        stats.setTextColor(0xFFE0E0E0);
+        stats.setTextSize(13);
+        stats.setPadding(0, dp(6), 0, 0);
+        root.addView(stats);
+
         hint = new TextView(context);
         hint.setText("Menyambung ke CheckMate...");
         hint.setTextColor(0xFFFFB74D);
@@ -135,6 +143,10 @@ final class OverlayPanel {
         String turn = state.getStringExtra("turn");
         detail.setText("Langkah: " + (arrow == null ? "-" : arrow)
                 + "  \u00b7  Giliran: " + (turn == null ? "-" : turn));
+
+        stats.setText("Menang " + state.getIntExtra("wins", 0)
+                + "  \u00b7  Seri " + state.getIntExtra("draws", 0)
+                + "  \u00b7  Kalah " + state.getIntExtra("losses", 0));
 
         hint.setText("Tersambung ke CheckMate");
         hint.setTextColor(0xFF8BC34A);

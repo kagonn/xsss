@@ -68,7 +68,10 @@ deliverables:
   live score (green/red), last game result, best move and side to move. Sliders
   in an overlay window were unusable, so settings stay in the in-app dialog.
   `SettingsBridge` answers `dev.kagonn.copyfen.CMD` with a
-  `dev.kagonn.copyfen.STATE` snapshot every 500 ms while the panel is open; both
+  `dev.kagonn.copyfen.STATE` snapshot every 500 ms while the panel is open, which
+  also carries the win/draw/loss totals (`stat_wins`, `stat_draws`,
+  `stat_losses` prefs, bumped once per finished game by
+  `BestMoveArrows.countResult`); both
   sides share the `copyfen-<version>` token. "Setelan" opens the host dialog.
 - The settings dialog refreshes its diagnostics and the Stockfish status every
   500 ms while it is open, so FEN, arrow, engine state, last action and the

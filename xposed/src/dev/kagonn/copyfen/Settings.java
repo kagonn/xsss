@@ -36,6 +36,9 @@ final class Settings {
     private static final String KEY_DEPTH = "depth";
     private static final String KEY_THREADS = "threads";
     private static final String KEY_HASH_MB = "hash_mb";
+    private static final String KEY_WINS = "stat_wins";
+    private static final String KEY_DRAWS = "stat_draws";
+    private static final String KEY_LOSSES = "stat_losses";
 
     private static final int DEFAULT_THINK_MS = 600;
     private static final int MIN_THINK_MS = 100;
@@ -52,6 +55,35 @@ final class Settings {
     private static final int MAX_HASH_MB = 256;
 
     private Settings() {
+    }
+
+    static int wins(Context context) {
+        return prefs(context).getInt(KEY_WINS, 0);
+    }
+
+    static int draws(Context context) {
+        return prefs(context).getInt(KEY_DRAWS, 0);
+    }
+
+    static int losses(Context context) {
+        return prefs(context).getInt(KEY_LOSSES, 0);
+    }
+
+    static void recordWin(Context context) {
+        bump(context, KEY_WINS);
+    }
+
+    static void recordDraw(Context context) {
+        bump(context, KEY_DRAWS);
+    }
+
+    static void recordLoss(Context context) {
+        bump(context, KEY_LOSSES);
+    }
+
+    private static void bump(Context context, String key) {
+        SharedPreferences store = prefs(context);
+        store.edit().putInt(key, store.getInt(key, 0) + 1).apply();
     }
 
     static boolean arrowsEnabled(Context context) {

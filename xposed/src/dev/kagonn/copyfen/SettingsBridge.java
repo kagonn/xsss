@@ -72,6 +72,9 @@ final class SettingsBridge {
         state.putExtra("result", BestMoveArrows.lastResultText());
         state.putExtra("arrow", BestMoveArrows.arrowText());
         state.putExtra("turn", BestMoveArrows.turnText());
+        state.putExtra("wins", Settings.wins(context));
+        state.putExtra("draws", Settings.draws(context));
+        state.putExtra("losses", Settings.losses(context));
         context.sendBroadcast(state);
     }
 }

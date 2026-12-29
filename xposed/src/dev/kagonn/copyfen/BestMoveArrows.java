@@ -78,6 +78,8 @@ final class BestMoveArrows {
     private static volatile String lastAction = "-";
     private static volatile String engineState = "-";
     private static volatile String lastResult = "-";
+    private static volatile String countedGame;
+    private static volatile long countedAt;
     private static volatile String lastResultFen = "-";
     private static volatile boolean heartbeatRunning;
     private static volatile long heartbeats;
@@ -138,6 +140,9 @@ final class BestMoveArrows {
                 + "\nSkor: " + StockfishEngine.get(context).score()
                 + "\nStatus mesin: " + engineState
                 + "\nHasil terakhir: " + lastResult
+                + "\nStatistik: menang " + Settings.wins(context)
+                + " \u00b7 seri " + Settings.draws(context)
+                + " \u00b7 kalah " + Settings.losses(context)
                 + "\nFEN akhir: " + lastResultFen
                 + "\nAksi: " + lastAction
                 + "\nDetak: " + heartbeats
@@ -831,6 +836,31 @@ final class BestMoveArrows {
             }
         } else {
             lastResult = "selesai (" + state + ")";
+        }
+        countResult(board, state, userIsWhite);
+    }
+
+    /** Adds the finished game to the win/draw/loss totals once per game. */
+    private static void countResult(View board, int state, Boolean userIsWhite) {
+        String key = (currentFen == null ? "-" : currentFen) + "#" + state;
+        long now = SystemClock.elapsedRealtime();
+        if (key.equals(countedGame) && now - countedAt < 20000) {
+            return;
+        }
+        countedGame = key;
+        countedAt = now;
+        Context context = board.getContext();
+        if (context == null) {
+            return;
+        }
+        if (state == 99) {
+            Settings.recordDraw(context);
+        } else if ((state == 1 || state == -1) && userIsWhite != null) {
+            if ((state == 1) == userIsWhite) {
+                Settings.recordWin(context);
+            } else {
+                Settings.recordLoss(context);
+            }
         }
     }
 
