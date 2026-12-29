@@ -88,6 +88,7 @@ final class BestMoveArrows {
     private static volatile long heartbeats;
     private static volatile String puzzleScheduledKey;
     private static volatile long lastPuzzleNext;
+    private static volatile long lastNextScan;
     private static volatile String lastAppliedKey;
     private static volatile String scheduledKey;
     private static volatile long positionSetAt;
@@ -158,7 +159,19 @@ final class BestMoveArrows {
                 + "\nPuzzle otomatis: "
                 + (Settings.autoPuzzle(context) ? "aktif" : "nonaktif")
                 + "\nAnalisa: " + StockfishEngine.get(context).lastInfo()
+                + "\n" + puzzleLine()
                 + "\nEngine: " + StockfishEngine.get(context).status();
+    }
+
+    private static String puzzleLine() {
+        Activity activity = activityRef == null ? null : activityRef.get();
+        if (activity == null
+                || !activity.getClass().getName().endsWith("PuzzlesActivity")) {
+            return "Puzzle: -";
+        }
+        int remaining = puzzleRemaining(activity);
+        return "Puzzle: sisa " + (remaining < 0 ? "?" : String.valueOf(remaining))
+                + ", tombol berikutnya: " + (puzzleHasNext(activity) ? "ya" : "tidak");
     }
 
     /** Called right after ChessBoardView.setFen(fen). */
@@ -219,6 +232,7 @@ final class BestMoveArrows {
 
         if (autoPuzzle) {
             maybeAutoPuzzle(activity, board);
+            maybeNextPuzzle(activity);
         }
 
         String move = bestMove;
@@ -1047,6 +1061,7 @@ final class BestMoveArrows {
         maybeAutoNewGame(activity, board);
         if (autoPuzzle) {
             maybeAutoPuzzle(activity, board);
+            maybeNextPuzzle(activity);
         }
         String move = bestMove;
         String key = bestKey;
@@ -1091,6 +1106,9 @@ final class BestMoveArrows {
                     }
                     android.view.ViewParent parent = target.getParent();
                     target = parent instanceof View ? (View) parent : null;
+                }
+                if (tapCenter(root)) {
+                    return true;
                 }
             }
         }
@@ -1194,15 +1212,15 @@ final class BestMoveArrows {
         board.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (!key.equals(currentKey)) {
-                    return;
-                }
                 if (puzzleSolved(target) || puzzleHasNext(target)) {
                     long now = SystemClock.elapsedRealtime();
                     if (now - lastPuzzleNext > 1500) {
                         lastPuzzleNext = now;
                         clickPuzzleNext(target);
                     }
+                    return;
+                }
+                if (!key.equals(currentKey)) {
                     return;
                 }
                 String uci = puzzleSolution(target);
@@ -1221,26 +1239,49 @@ final class BestMoveArrows {
         }, delay);
     }
 
-    /** True when every solution move of the puzzle has been played. */
-    private static boolean puzzleSolved(Activity activity) {
+    /** Solution moves left in the current puzzle, -1 when it cannot be read. */
+    private static int puzzleRemaining(Activity activity) {
         try {
             Object live = XposedHelpers.getObjectField(activity, "e0");
             Object state = live == null ? null : XposedHelpers.callMethod(live, "getValue");
             if (state == null) {
-                return false;
+                return -1;
             }
             Object solution = XposedHelpers.getObjectField(state, "m");
             if (solution == null) {
-                return false;
+                return -1;
             }
             Object moves = XposedHelpers.getObjectField(solution, "b");
             if (!(moves instanceof java.util.List)) {
-                return false;
+                return -1;
             }
-            return XposedHelpers.getIntField(state, "l") >= ((java.util.List<?>) moves).size();
+            int index = XposedHelpers.getIntField(state, "l");
+            return Math.max(0, ((java.util.List<?>) moves).size() - index);
         } catch (Throwable t) {
-            return false;
+            return -1;
         }
+    }
+
+    /** True when every solution move of the puzzle has been played. */
+    private static boolean puzzleSolved(Activity activity) {
+        return puzzleRemaining(activity) == 0;
+    }
+
+    /** Taps the app's next-puzzle button as soon as it shows up. */
+    private static void maybeNextPuzzle(Activity activity) {
+        if (!activity.getClass().getName().endsWith("PuzzlesActivity")) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastNextScan < 400) {
+            return;
+        }
+        lastNextScan = now;
+        if (now - lastPuzzleNext < 1500 || !puzzleHasNext(activity)) {
+            return;
+        }
+        lastPuzzleNext = now;
+        clickPuzzleNext(activity);
     }
 
     /** True when the app shows the button that loads the next puzzle. */
@@ -1273,6 +1314,29 @@ final class BestMoveArrows {
                 return;
             }
         }
+    }
+
+    /** Sends a touch down/up pair to the middle of a view, for labels without a listener. */
+    private static boolean tapCenter(View view) {
+        if (view.getWidth() <= 0 || view.getHeight() <= 0) {
+            return false;
+        }
+        int[] location = new int[2];
+        view.getLocationOnScreen(location);
+        float x = location[0] + view.getWidth() / 2f;
+        float y = location[1] + view.getHeight() / 2f;
+        long now = SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+        MotionEvent up = MotionEvent.obtain(now, now + 60, MotionEvent.ACTION_UP, x, y, 0);
+        boolean handled;
+        try {
+            handled = view.dispatchTouchEvent(down) | view.dispatchTouchEvent(up);
+        } catch (Throwable t) {
+            handled = false;
+        }
+        down.recycle();
+        up.recycle();
+        return handled;
     }
 
     private static boolean findTextInAllWindows(String needle) {
@@ -1313,6 +1377,11 @@ final class BestMoveArrows {
                 return true;
             }
         }
+        CharSequence description = root.getContentDescription();
+        if (description != null && root.isShown()
+                && description.toString().toLowerCase().contains(needle.toLowerCase())) {
+            return true;
+        }
         if (root instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) root;
             for (int i = 0; i < group.getChildCount(); i++) {
@@ -1341,7 +1410,15 @@ final class BestMoveArrows {
                     android.view.ViewParent parent = target.getParent();
                     target = parent instanceof View ? (View) parent : null;
                 }
+                if (tapCenter(root)) {
+                    return true;
+                }
             }
+        }
+        CharSequence description = root.getContentDescription();
+        if (description != null && root.isShown() && root.isEnabled()
+                && description.toString().toLowerCase().contains(needle.toLowerCase())) {
+            return root.performClick() || tapCenter(root);
         }
         if (root instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) root;
