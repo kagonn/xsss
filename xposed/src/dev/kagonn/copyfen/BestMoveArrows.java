@@ -460,6 +460,12 @@ final class BestMoveArrows {
         return containsText(root, "Pengaturan panah");
     }
 
+    /** Windows that only report progress: our settings and the achievement badges. */
+    private static boolean isIgnoredWindow(View root) {
+        return isSettingsWindow(root) || containsText(root, "Lencana")
+                || containsText(root, "Badge");
+    }
+
     /** True while the module app's own floating icon answers, so ours would be a duplicate. */
     private static boolean systemOverlayActive() {
         return overlayAnswered
@@ -1171,19 +1177,25 @@ final class BestMoveArrows {
         if (text == null || text.length() > 60) {
             return false;
         }
-        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        String lower = text.toLowerCase(java.util.Locale.ROOT).trim();
         if (lower.contains("statistik") || lower.contains("hasil terakhir")
-                || lower.contains("\u00b7")) {
+                || lower.contains("\u00b7") || lower.contains("lencana")
+                || lower.contains("badge") || lower.endsWith(":")) {
             return false;
         }
-        return true;
+        return lower.startsWith("anda ") || lower.startsWith("kamu ")
+                || lower.startsWith("permainan ") || lower.startsWith("hasil ")
+                || lower.contains("karena ") || lower.equals("seri")
+                || lower.equals("remis") || lower.equals("draw")
+                || lower.startsWith("skakmat") || lower.contains("waktu habis")
+                || lower.contains("kehabisan waktu");
     }
 
     /** Windows of the app only, so our own settings dialog cannot be mistaken for one. */
     private static java.util.List<View> appWindows() {
         java.util.List<View> windows = new java.util.ArrayList<View>();
         for (View view : decorViews()) {
-            if (!isSettingsWindow(view)) {
+            if (!isIgnoredWindow(view)) {
                 windows.add(view);
             }
         }
@@ -1191,7 +1203,7 @@ final class BestMoveArrows {
         if (current != null) {
             try {
                 View decor = current.getWindow().getDecorView();
-                if (!windows.contains(decor) && !isSettingsWindow(decor)) {
+                if (!windows.contains(decor) && !isIgnoredWindow(decor)) {
                     windows.add(decor);
                 }
             } catch (Throwable ignored) {
@@ -1767,7 +1779,7 @@ final class BestMoveArrows {
     private static java.util.List<View> dialogWindows() {
         java.util.List<View> windows = new java.util.ArrayList<View>();
         for (View view : decorViews()) {
-            if (!isSettingsWindow(view)) {
+            if (!isIgnoredWindow(view)) {
                 windows.add(view);
             }
         }
