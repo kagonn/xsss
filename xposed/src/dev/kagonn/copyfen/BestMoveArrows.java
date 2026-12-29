@@ -79,6 +79,7 @@ final class BestMoveArrows {
     private static volatile String engineState = "-";
     private static volatile String lastResult = "-";
     private static volatile String countedGame;
+    private static volatile int gameState;
     private static volatile long countedAt;
     private static volatile String lastResultFen = "-";
     private static volatile boolean heartbeatRunning;
@@ -203,9 +204,7 @@ final class BestMoveArrows {
         }
 
         ensureOverlay(activity, board);
-        if (autoNewGame) {
-            maybeAutoNewGame(activity, board);
-        }
+        maybeAutoNewGame(activity, board);
         if (!arrowsEnabled && !autoPlay && !autoPuzzle) {
             return;
         }
@@ -705,13 +704,14 @@ final class BestMoveArrows {
         String name = activity.getClass().getName();
         if (!name.endsWith("GameComputerActivity") && !name.endsWith("GameGuestActivity")
                 && !name.endsWith("GameOnlineActivity")) {
+            gameState = 0;
             return;
         }
-        if (!Settings.autoNewGame(activity)) {
-            return;
-        }
+        gameState = 1;
         note("selesai (app)");
-        scheduleRestart(activity);
+        if (Settings.autoNewGame(activity)) {
+            scheduleRestart(activity);
+        }
     }
 
     private static volatile int restartAttempts;
@@ -980,9 +980,7 @@ final class BestMoveArrows {
             setPosition(activity, currentFenOf(activity));
         }
         ensureOverlay(activity, board);
-        if (autoNewGame) {
-            maybeAutoNewGame(activity, board);
-        }
+        maybeAutoNewGame(activity, board);
         if (autoPuzzle) {
             maybeAutoPuzzle(activity, board);
         }
@@ -1047,6 +1045,7 @@ final class BestMoveArrows {
         String name = activity.getClass().getName();
         if (!name.endsWith("GameComputerActivity") && !name.endsWith("GameGuestActivity")
                 && !name.endsWith("GameOnlineActivity")) {
+            gameState = 0;
             return;
         }
         Object engine;
@@ -1078,6 +1077,7 @@ final class BestMoveArrows {
                 return;
             }
         }
+        gameState = state;
         engineState = String.valueOf(state);
         if (state == 0) {
             newGameScheduled = false;
@@ -1086,7 +1086,9 @@ final class BestMoveArrows {
         }
         note("status=" + state);
         recordResult(board, state);
-        scheduleRestart(activity);
+        if (Settings.autoNewGame(activity)) {
+            scheduleRestart(activity);
+        }
     }
 
     private static void maybeAutoPuzzle(Activity activity, View board) {
@@ -1213,7 +1215,7 @@ final class BestMoveArrows {
 
     private static void maybeAutoApply(Activity activity, String move) {
         String key = currentKey;
-        if (move == null || key == null || key.equals(lastAppliedKey)) {
+        if (move == null || key == null || key.equals(lastAppliedKey) || gameState != 0) {
             return;
         }
         if (!Settings.autoPlay(activity)) {
@@ -1247,7 +1249,7 @@ final class BestMoveArrows {
                 if (!key.equals(currentKey) || key.equals(lastAppliedKey)) {
                     return;
                 }
-                if (!Settings.autoPlay(board.getContext())) {
+                if (!Settings.autoPlay(board.getContext()) || gameState != 0) {
                     return;
                 }
                 lastAppliedKey = key;
@@ -1407,6 +1409,10 @@ final class BestMoveArrows {
             }
             try {
                 if (!Settings.arrowsEnabled(appContext) && !Settings.autoPlay(appContext)) {
+                    continue;
+                }
+                if (gameState != 0) {
+                    log("game over, skip analysis");
                     continue;
                 }
                 runningKey = request.key;
