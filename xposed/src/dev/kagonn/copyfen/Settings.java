@@ -91,6 +91,12 @@ final class Settings {
         return prefs(context).getBoolean(KEY_BACKGROUND, true);
     }
 
+    private static String engineLine(Context context) {
+        StockfishEngine engine = StockfishEngine.get(context);
+        String path = engine.binaryPath();
+        return "Engine: " + engine.status() + (path.isEmpty() ? "" : "\n" + path);
+    }
+
     static boolean backgroundSound(Context context) {
         return prefs(context).getBoolean(KEY_BACKGROUND_SOUND, false);
     }
@@ -263,23 +269,18 @@ final class Settings {
         box.addView(hash);
 
         final TextView status = new TextView(context);
-        status.setText("Stockfish 15.1: " + StockfishEngine.get(context).status());
+        status.setText(engineLine(context));
         status.setPadding(0, padding, 0, 0);
         box.addView(status);
 
-        final TextView engineNote = new TextView(context);
-        engineNote.setText("Engine UCI default Stockfish 15.1. Untuk mengganti versi manual "
-                + "di MT Manager, ganti lib/<ABI>/libstockfish.so dan pertahankan nama file.");
-        engineNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        box.addView(engineNote);
-
         final Handler handler = new Handler(Looper.getMainLooper());
         Button test = new Button(context);
-        test.setText("Tes engine Stockfish");
+        test.setText("Muat ulang / tes engine");
         test.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                status.setText("Stockfish 15.1: memulai...");
+                StockfishEngine.get(context).restart();
+                status.setText("Engine: memulai...");
                 new Thread(new Runnable() {
                     @Override
                     public void run() {
@@ -287,7 +288,7 @@ final class Settings {
                         handler.post(new Runnable() {
                             @Override
                             public void run() {
-                                status.setText("Stockfish 15.1: " + result);
+                                status.setText(engineLine(context));
                             }
                         });
                     }
@@ -308,7 +309,7 @@ final class Settings {
         analyze.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                status.setText("Stockfish 15.1: menganalisa...");
+                status.setText("Stockfish 11: menganalisa...");
                 new Thread(new Runnable() {
                     @Override
                     public void run() {
@@ -317,8 +318,8 @@ final class Settings {
                             @Override
                             public void run() {
                                 status.setText(move == null
-                                        ? "Stockfish 15.1: gagal / FEN belum terbaca"
-                                        : "Stockfish 15.1: langkah terbaik " + move);
+                                        ? "Stockfish 11: gagal / FEN belum terbaca"
+                                        : "Stockfish 11: langkah terbaik " + move);
                                 diagnostics.setText(BestMoveArrows.diagnostics(context));
                             }
                         });
@@ -363,7 +364,7 @@ final class Settings {
             @Override
             public void run() {
                 diagnostics.setText(BestMoveArrows.diagnostics(context));
-                status.setText("Stockfish 15.1: " + StockfishEngine.get(context).status());
+                status.setText("Stockfish 11: " + StockfishEngine.get(context).status());
                 handler.postDelayed(this, 500);
             }
         };

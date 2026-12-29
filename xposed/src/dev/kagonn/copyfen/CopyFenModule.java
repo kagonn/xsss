@@ -25,7 +25,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 /**
  * Adds a "FEN" chip to every move row of the CheckMate move history (tap to
  * copy the position FEN, long press for settings) and draws the best move of
- * the current position as an arrow, computed by the bundled Stockfish 15.1.
+ * the current position as an arrow, computed by the bundled Stockfish 11.
  */
 public final class CopyFenModule implements IXposedHookLoadPackage {
 

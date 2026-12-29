@@ -11,6 +11,9 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
@@ -19,7 +22,7 @@ import java.util.zip.ZipFile;
 import de.robv.android.xposed.XposedBridge;
 
 /**
- * Runs the bundled Stockfish 15.1 binary as a child process and talks UCI to it.
+ * Runs the bundled Stockfish 11 binary as a child process and talks UCI to it.
  * The binary ships as lib/<abi>/libstockfish.so so the installer extracts it
  * into the module's native library directory, which is executable.
  */
@@ -51,12 +54,30 @@ final class StockfishEngine {
     private volatile int lastDepth;
     private volatile long lastNodes;
     private volatile String abortKey;
+    private volatile String engineName = "";
+    private volatile String binaryPath = "";
 
     private StockfishEngine() {
     }
 
     String status() {
+        String name = engineName;
+        if (ready && name != null && !name.isEmpty()) {
+            return status + " \u00b7 " + name;
+        }
         return status;
+    }
+
+    String binaryPath() {
+        return binaryPath;
+    }
+
+    /** Drops the running process so the next analysis picks up a new binary. */
+    void restart() {
+        close();
+        engineName = "";
+        binaryPath = "";
+        status = "belum dijalankan";
     }
 
     /** Describes the last finished search, e.g. "depth 14, 182345 nodes". */
@@ -222,6 +243,7 @@ final class StockfishEngine {
             process = builder.start();
             stdin = new BufferedWriter(new OutputStreamWriter(process.getOutputStream()));
             startReader(process.getInputStream());
+            binaryPath = binary.getAbsolutePath();
             send("uci");
             if (!waitFor("uciok", START_TIMEOUT_MS)) {
                 status = "tidak merespons UCI";
@@ -254,6 +276,9 @@ final class StockfishEngine {
                 try {
                     String line;
                     while ((line = reader.readLine()) != null) {
+                        if (line.startsWith("id name ")) {
+                            engineName = line.substring(8).trim();
+                        }
                         lines.add(line);
                     }
                 } catch (Throwable ignored) {
@@ -315,6 +340,11 @@ final class StockfishEngine {
     }
 
     private File findBinary() {
+        File manual = findManualEngine();
+        if (manual != null) {
+            XposedBridge.log("CopyFen: manual engine " + manual.getAbsolutePath());
+            return manual;
+        }
         try {
             android.content.pm.ApplicationInfo info =
                     appContext.getPackageManager().getApplicationInfo(MODULE_PKG, 0);
@@ -330,6 +360,47 @@ final class StockfishEngine {
             XposedBridge.log(t);
             return null;
         }
+    }
+
+    /**
+     * Engine dropped in by the user: files/engine/stockfish or the same folder on
+     * the external files dir, which MT Manager can write without root.
+     */
+    private File findManualEngine() {
+        File[] dirs = {
+                new File(appContext.getFilesDir(), "engine"),
+                appContext.getExternalFilesDir(null) == null
+                        ? null : new File(appContext.getExternalFilesDir(null), "engine")};
+        for (File dir : dirs) {
+            if (dir == null || !dir.isDirectory()) {
+                continue;
+            }
+            File[] files = dir.listFiles();
+            if (files == null) {
+                continue;
+            }
+            Arrays.sort(files, new Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return a.getName().compareToIgnoreCase(b.getName());
+                }
+            });
+            for (File file : files) {
+                if (!file.isFile() || file.length() < 100000) {
+                    continue;
+                }
+                String name = file.getName().toLowerCase(Locale.ROOT);
+                if (name.endsWith(".txt") || name.endsWith(".md") || name.endsWith(".apk")
+                        || name.endsWith(".zip")) {
+                    continue;
+                }
+                if (!file.canExecute() && !file.setExecutable(true, false)) {
+                    continue;
+                }
+                return file;
+            }
+        }
+        return null;
     }
 
     /** Fallback for devices that do not extract the module's native libraries. */

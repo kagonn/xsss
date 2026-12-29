@@ -193,8 +193,6 @@ final class BestMoveArrows {
         }
 
         ensureOverlay(activity, board);
-
-        ensureOverlay(activity, board);
         if (autoNewGame) {
             maybeAutoNewGame(activity, board);
         }
@@ -1316,11 +1314,7 @@ final class BestMoveArrows {
                 return;
             }
             try {
-                // Rendering the arrow and applying the move are independent features.
-                // Do not discard the search when the arrow is hidden but autoplay is on.
-                if (!Settings.arrowsEnabled(appContext)
-                        && !Settings.autoPlay(appContext)
-                        && !Settings.autoPuzzle(appContext)) {
+                if (!Settings.arrowsEnabled(appContext) && !Settings.autoPlay(appContext)) {
                     continue;
                 }
                 runningKey = request.key;

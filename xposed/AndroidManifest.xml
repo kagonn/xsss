@@ -16,7 +16,7 @@
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="Adds a FEN button on every move (tap to copy) and draws the Stockfish 15.1 best move as an arrow on the board. Long press the FEN button for settings." />
+            android:value="Adds a FEN button on every move (tap to copy) and draws the Stockfish 11 best move as an arrow on the board. Long press the FEN button for settings." />
         <meta-data
             android:name="xposedminversion"
             android:value="82" />
