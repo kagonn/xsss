@@ -162,7 +162,7 @@ final class BestMoveArrows {
                 + ", " + Settings.threads(context) + " thread, "
                 + Settings.hashMb(context) + " MB"
                 + "\nAuto: " + (Settings.autoPlay(context) ? "aktif" : "nonaktif")
-                + "\nIkon: " + (systemOverlayActive() ? "gear sistem" : "dalam aplikasi")
+                + "\nIkon: gear overlay"
                 + "\nSisi: " + playerSide
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName
@@ -439,19 +439,13 @@ final class BestMoveArrows {
         } catch (Throwable ignored) {
         }
         for (View view : decorViews()) {
-            if (view != decor && view instanceof ViewGroup) {
+            if (view instanceof ViewGroup) {
                 removeIcon((ViewGroup) view);
             }
         }
-        if (decor == null) {
-            return;
-        }
-        if (systemOverlayActive()) {
+        if (decor != null) {
             removeIcon(decor);
-            return;
         }
-        attachIcon(activity, decor, board);
-        liftIcons();
     }
 
     private static void removeIcon(ViewGroup root) {
@@ -582,97 +576,6 @@ final class BestMoveArrows {
     }
 
     /** Keeps every copy of the icon on top of panels added after it. */
-    private static void liftIcons() {
-        java.util.List<View> windows = new java.util.ArrayList<View>();
-        Activity current = currentActivityRef == null ? null : currentActivityRef.get();
-        if (current != null) {
-            try {
-                windows.add(current.getWindow().getDecorView());
-            } catch (Throwable ignored) {
-            }
-        }
-        windows.addAll(decorViews());
-        for (View view : windows) {
-            if (view instanceof ViewGroup) {
-                View icon = ((ViewGroup) view).findViewById(OVERLAY_ID);
-                if (icon != null) {
-                    icon.bringToFront();
-                }
-            }
-        }
-    }
-
-    private static void attachIcon(final Activity activity, final ViewGroup root, final View board) {
-        if (root == null || root.getChildCount() == 0) {
-            return;
-        }
-        if (containsText(root, "Pengaturan panah")) {
-            return;
-        }
-        try {
-            if (root.findViewById(OVERLAY_ID) != null) {
-                return;
-            }
-        } catch (Throwable ignored) {
-            return;
-        }
-        final float density = activity.getResources().getDisplayMetrics().density;
-        final int size = Math.round(OVERLAY_SIZE_DP * density);
-        View icon = new View(activity) {
-            private final android.graphics.Paint paint =
-                    new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-
-            @Override
-            protected void onDraw(Canvas canvas) {
-                float w = getWidth();
-                float h = getHeight();
-                float radius = Math.min(w, h) / 2f;
-                float cx = w / 2f;
-                float cy = h / 2f;
-                paint.setStyle(android.graphics.Paint.Style.FILL);
-                paint.setColor(0xCC1B1B1B);
-                canvas.drawCircle(cx, cy, radius, paint);
-
-                paint.setStyle(android.graphics.Paint.Style.STROKE);
-                paint.setStrokeWidth(1.6f * density);
-                paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-                paint.setColor(0xFFE8E8E8);
-                float half = radius * 0.5f;
-                for (int i = -1; i <= 1; i++) {
-                    float y = cy + i * radius * 0.34f;
-                    canvas.drawLine(cx - half, y, cx + half, y, paint);
-                }
-                paint.setStyle(android.graphics.Paint.Style.FILL);
-                canvas.drawCircle(cx - half * 0.45f, cy - radius * 0.34f, radius * 0.13f, paint);
-                canvas.drawCircle(cx + half * 0.35f, cy, radius * 0.13f, paint);
-                canvas.drawCircle(cx - half * 0.05f, cy + radius * 0.34f, radius * 0.13f, paint);
-            }
-        };
-        icon.setId(OVERLAY_ID);
-        icon.setContentDescription("Pengaturan");
-        icon.setElevation(6f * density);
-        icon.setClickable(true);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size);
-        params.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
-        icon.setLayoutParams(params);
-        icon.setOnTouchListener(new OverlayTouch(activity, root, size));
-        try {
-            root.addView(icon);
-        } catch (Throwable t) {
-            return;
-        }
-        final View added = icon;
-        icon.bringToFront();
-        placeWhenReady(activity, root, added, board, size, 10);
-        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            @Override
-            public void onLayoutChange(View v, int left, int top, int right, int bottom,
-                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
-                positionOverlay(activity, root, added, board, size);
-            }
-        });
-    }
-
     /** Moves every attached icon to the saved position. */
     private static void repositionAll(Activity activity) {
         float fractionX = Settings.overlayX(activity);
@@ -744,64 +647,6 @@ final class BestMoveArrows {
         }
         icon.setX(Math.max(0f, Math.min(x, width - size)));
         icon.setY(Math.max(0f, Math.min(y, height - size)));
-    }
-
-    private static final class OverlayTouch implements View.OnTouchListener {
-        private final Activity activity;
-        private final ViewGroup root;
-        private final int slop;
-        private float downX;
-        private float downY;
-        private float startX;
-        private float startY;
-        private boolean moved;
-
-        OverlayTouch(Activity activity, ViewGroup root, int size) {
-            this.activity = activity;
-            this.root = root;
-            this.slop = ViewConfiguration.get(activity).getScaledTouchSlop();
-        }
-
-        @Override
-        public boolean onTouch(View view, MotionEvent event) {
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    downX = event.getRawX();
-                    downY = event.getRawY();
-                    startX = view.getX();
-                    startY = view.getY();
-                    moved = false;
-                    return true;
-                case MotionEvent.ACTION_MOVE: {
-                    float dx = event.getRawX() - downX;
-                    float dy = event.getRawY() - downY;
-                    if (!moved && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
-                        moved = true;
-                    }
-                    if (moved) {
-                        float maxX = Math.max(0, root.getWidth() - view.getWidth());
-                        float maxY = Math.max(0, root.getHeight() - view.getHeight());
-                        view.setX(Math.max(0f, Math.min(startX + dx, maxX)));
-                        view.setY(Math.max(0f, Math.min(startY + dy, maxY)));
-                    }
-                    return true;
-                }
-                case MotionEvent.ACTION_UP:
-                    if (moved) {
-                        Settings.setOverlayPosition(activity,
-                                view.getX() / Math.max(1, root.getWidth()),
-                                view.getY() / Math.max(1, root.getHeight()));
-                        repositionAll(activity);
-                    } else {
-                        Settings.showDialog(currentActivity());
-                    }
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
-                    return true;
-                default:
-                    return false;
-            }
-        }
     }
 
     /**
