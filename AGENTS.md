@@ -145,7 +145,7 @@ At runtime the module execs the binary from the module package's
 The bundled engine is Stockfish 15.1, but the loader intentionally keeps the
 stable UCI filename `libstockfish.so`. To replace it manually with any
 Stockfish-compatible UCI engine in MT Manager, replace the matching ABI file
-under `lib/arm64-v8a/` or `lib/armeabi-v7a/`, preserving the filename and
+under `lib/arm64-v8a/`, preserving the filename and
 executable ELF format, then sign and reinstall the APK. No Java code change is
 needed; the module discovers the replacement from its native library directory.
 
@@ -161,10 +161,9 @@ Source: `official-stockfish/Stockfish` tag `sf_15.1` (no arm64 target; use
 - Add `tls_align.cpp`: `__thread char sf_tls_pad[64] __attribute__((aligned(64), used));`
   to force `PT_TLS` alignment to 64, and add `tls_align.o` to `OBJS`.
 - Build arm64: `ARCH=general-64 COMP=clang OS=Android COMPCXX=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang++`
-- Build armv7: `ARCH=armv7 ... COMPCXX=$NDK/.../armv7a-linux-androideabi21-clang++`
-- Strip with `llvm-strip --strip-all` (1.5 MB arm64, 1.0 MB armv7).
+- Strip with `llvm-strip --strip-all` (1.5 MB).
 
-Verify the result on x86 with `qemu-aarch64-static` / `qemu-arm-static`:
+Verify the result on x86 with `qemu-aarch64-static`:
 `(printf 'position startpos moves e2e4\ngo depth 8\n'; sleep 15; printf 'quit\n') | qemu-aarch64-static libstockfish.so`
 must print a sensible `bestmove` (send `quit` only after the search finishes).
 
