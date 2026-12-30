@@ -103,8 +103,11 @@ final class BestMoveArrows {
             java.util.Collections.synchronizedList(
                     new java.util.ArrayList<WeakReference<View>>());
     private static volatile long lastDialogRestart;
+    private static volatile long lastContinue;
     private static volatile long lastWatchLog;
     private static volatile boolean overlayAnswered;
+    private static volatile String playerSide = "?";
+    private static volatile long lastSideLog;
     private static volatile long overlayAnswerAt;
     private static volatile long lastPing;
     private static volatile String lastSelesaiLog = "";
@@ -159,6 +162,7 @@ final class BestMoveArrows {
                 + ", " + Settings.threads(context) + " thread, "
                 + Settings.hashMb(context) + " MB"
                 + "\nAuto: " + (Settings.autoPlay(context) ? "aktif" : "nonaktif")
+                + "\nSisi: " + playerSide
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName
                 + "\nSkor: " + StockfishEngine.get(context).score()
@@ -1180,7 +1184,12 @@ final class BestMoveArrows {
         String lower = text.toLowerCase(java.util.Locale.ROOT).trim();
         if (lower.contains("statistik") || lower.contains("hasil terakhir")
                 || lower.contains("\u00b7") || lower.contains("lencana")
-                || lower.contains("badge") || lower.endsWith(":")) {
+                || lower.contains("badge") || lower.contains(":")) {
+            return false;
+        }
+        if ((lower.startsWith("permainan ") || lower.startsWith("hasil "))
+                && !lower.contains("selesai") && !lower.contains("berakhir")
+                && !lower.contains("usai")) {
             return false;
         }
         return lower.startsWith("anda ") || lower.startsWith("kamu ")
@@ -1601,6 +1610,7 @@ final class BestMoveArrows {
                             + " dialog=" + lastDialog + " panel=" + lastPanel);
                 }
                 watchResultDialog();
+                watchModePicker();
             } catch (Throwable t) {
                 XposedBridge.log(t);
             }
@@ -1636,6 +1646,25 @@ final class BestMoveArrows {
         boolean clicked = clickRestartAnyWindow();
         restartNote = clicked ? "dialog" : "tombol tidak ada";
         note(clicked ? "baru: dialog" : "baru: tombol tidak ada");
+    }
+
+    /** Presses Lanjutkan on the mode picker so a new match really starts. */
+    private static void watchModePicker() {
+        Context app = hostContext();
+        if (app == null || !Settings.autoNewGame(app)) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastContinue < 4000) {
+            return;
+        }
+        if (!findTextInAllWindows("Pilih Mode Permainan")) {
+            return;
+        }
+        if (clickTextInAllWindows("Lanjutkan")) {
+            lastContinue = now;
+            note("lanjut: mode");
+        }
     }
 
     private static boolean gameOverDialogAnyWindow() {
@@ -1970,7 +1999,19 @@ final class BestMoveArrows {
             return;
         }
         final View board = boardRef.get();
-        if (board == null || !board.isAttachedToWindow() || !isUserTurn(board)) {
+        if (board == null || !board.isAttachedToWindow()) {
+            return;
+        }
+        int turn = turnState(board);
+        if (turn == TURN_THEIRS) {
+            return;
+        }
+        if (turn == TURN_UNKNOWN && isOnline(activity)) {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastSideLog > 15000) {
+                lastSideLog = now;
+                Debug.log("auto", "sisi tidak diketahui, tidak jalan");
+            }
             return;
         }
         if (key.equals(scheduledKey)) {
@@ -1998,6 +2039,9 @@ final class BestMoveArrows {
                     return;
                 }
                 if (!Settings.autoPlay(board.getContext()) || gameFinished()) {
+                    return;
+                }
+                if (turnState(board) == TURN_THEIRS) {
                     return;
                 }
                 lastAppliedKey = key;
@@ -2073,11 +2117,15 @@ final class BestMoveArrows {
     }
 
     /** True when the side to move belongs to the player (or both sides are local). */
-    private static boolean isUserTurn(View board) {
+    private static final int TURN_MINE = 1;
+    private static final int TURN_THEIRS = 0;
+    private static final int TURN_UNKNOWN = -1;
+
+    private static int turnState(View board) {
         try {
             Object userType = XposedHelpers.getObjectField(board, "h");
             if (userType == null) {
-                return true;
+                return TURN_UNKNOWN;
             }
             Class<?> type = userType.getClass();
             Object white = XposedHelpers.getStaticObjectField(type, "a");
@@ -2085,15 +2133,27 @@ final class BestMoveArrows {
             boolean whiteTurn = Boolean.TRUE.equals(
                     XposedHelpers.callMethod(board, "getWhiteTurn"));
             if (userType == white) {
-                return whiteTurn;
+                playerSide = "putih";
+                return whiteTurn ? TURN_MINE : TURN_THEIRS;
             }
             if (userType == black) {
-                return !whiteTurn;
+                playerSide = "hitam";
+                return whiteTurn ? TURN_THEIRS : TURN_MINE;
             }
-            return true;
+            return TURN_UNKNOWN;
         } catch (Throwable ignored) {
-            return true;
+            return TURN_UNKNOWN;
         }
+    }
+
+    private static boolean isUserTurn(View board) {
+        return turnState(board) != TURN_THEIRS;
+    }
+
+    /** True for the screens where another person plays the other colour. */
+    private static boolean isOnline(Activity activity) {
+        String name = activity.getClass().getName();
+        return name.endsWith("GameOnlineActivity") || name.endsWith("MainActivity");
     }
 
     private static void setPosition(Activity activity, String fen) {

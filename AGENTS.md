@@ -170,6 +170,8 @@ must print a sensible `bestmove` (send `quit` only after the search finishes).
 
 ## Environment notes
 
-The sandbox is reset between sessions: reinstall `openjdk-21-jdk-headless`,
+The sandbox is reset between sessions (this includes `/opt/android-build-tools`):
+`sudo apt-get install -y openjdk-21-jdk-headless android-sdk android-sdk-build-tools`
+then reinstall `openjdk-21-jdk-headless`,
 `android-sdk`, `android-sdk-build-tools`, `qemu-user-static`, `binutils`,
 `file` and `pip install androguard` before building.
