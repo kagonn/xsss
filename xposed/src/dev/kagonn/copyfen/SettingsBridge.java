@@ -10,13 +10,18 @@ import java.lang.reflect.Method;
 
 import de.robv.android.xposed.XposedBridge;
 
-/** Answers the floating panel in the module app: reads and writes host settings. */
+/**
+ * Serves the overlay panel: applies its commands and answers with the current state.
+ * The host app owns the settings, so every value the panel shows comes from here.
+ */
 final class SettingsBridge {
 
     private static final String ACTION_COMMAND = "dev.kagonn.copyfen.CMD";
     private static final String ACTION_STATE = "dev.kagonn.copyfen.STATE";
     private static final String MODULE_PACKAGE = "dev.kagonn.copyfen";
     private static final String TOKEN = "copyfen-3.14";
+    private static final String KEY_LOG_CLEAR = "log_clear";
+    private static final int LOG_LINES = 150;
 
     private static volatile boolean registered;
 
@@ -36,7 +41,23 @@ final class SettingsBridge {
                     if (intent == null || !TOKEN.equals(intent.getStringExtra("token"))) {
                         return;
                     }
-                    reply(app);
+                    boolean wantLog = intent.getBooleanExtra("want_log", false);
+                    String key = intent.getStringExtra("key");
+                    if (key != null) {
+                        try {
+                            if (intent.hasExtra("toggle")) {
+                                Settings.setToggle(app, key, intent.getBooleanExtra("toggle", false));
+                            } else if (intent.hasExtra("step")) {
+                                Settings.stepNumber(app, key, intent.getIntExtra("step", 1));
+                            } else if (KEY_LOG_CLEAR.equals(key)) {
+                                Debug.clear();
+                                wantLog = true;
+                            }
+                        } catch (Throwable t) {
+                            XposedBridge.log(t);
+                        }
+                    }
+                    reply(app, wantLog);
                 }
             };
             IntentFilter filter = new IntentFilter(ACTION_COMMAND);
@@ -52,17 +73,18 @@ final class SettingsBridge {
         }
     }
 
-    private static void reply(Context context) {
+    private static void reply(Context context, boolean wantLog) {
         Intent state = new Intent(ACTION_STATE);
         state.setPackage(MODULE_PACKAGE);
         state.putExtra("token", TOKEN);
+        state.putExtra("version", Settings.VERSION);
         state.putExtra("arrows", Settings.arrowsEnabled(context));
-        state.putExtra("auto", Settings.autoPlay(context));
+        state.putExtra("auto_play", Settings.autoPlay(context));
         state.putExtra("min_move_ms", Settings.minMoveMs(context));
         state.putExtra("auto_new_game", Settings.autoNewGame(context));
         state.putExtra("new_game_delay_ms", Settings.newGameDelayMs(context));
         state.putExtra("auto_puzzle", Settings.autoPuzzle(context));
-        state.putExtra("background", Settings.backgroundPlay(context));
+        state.putExtra("background_play", Settings.backgroundPlay(context));
         state.putExtra("background_sound", Settings.backgroundSound(context));
         state.putExtra("think_ms", Settings.thinkMs(context));
         state.putExtra("depth", Settings.depth(context));
@@ -72,9 +94,14 @@ final class SettingsBridge {
         state.putExtra("result", BestMoveArrows.lastResultText());
         state.putExtra("arrow", BestMoveArrows.arrowText());
         state.putExtra("turn", BestMoveArrows.turnText());
+        state.putExtra("side", BestMoveArrows.sideText());
+        state.putExtra("fen", BestMoveArrows.fenText());
         state.putExtra("wins", Settings.wins(context));
         state.putExtra("draws", Settings.draws(context));
         state.putExtra("losses", Settings.losses(context));
+        if (wantLog) {
+            state.putExtra("log", Debug.dump(LOG_LINES));
+        }
         context.sendBroadcast(state);
     }
 }

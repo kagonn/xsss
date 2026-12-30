@@ -25,19 +25,21 @@ import android.widget.Toast;
 /** Module settings, stored in the host app's private preferences. */
 final class Settings {
 
+    static final String VERSION = "3.40";
+
     private static final String PREFS = "copyfen_settings";
-    private static final String KEY_ARROWS = "arrows";
-    private static final String KEY_AUTO = "auto_play";
-    private static final String KEY_MIN_MOVE_MS = "min_move_ms";
-    private static final String KEY_AUTO_NEW_GAME = "auto_new_game";
-    private static final String KEY_NEW_GAME_DELAY = "new_game_delay_ms";
-    private static final String KEY_AUTO_PUZZLE = "auto_puzzle";
-    private static final String KEY_BACKGROUND = "background_play";
-    private static final String KEY_BACKGROUND_SOUND = "background_sound";
-    private static final String KEY_THINK_MS = "think_ms";
-    private static final String KEY_DEPTH = "depth";
-    private static final String KEY_THREADS = "threads";
-    private static final String KEY_HASH_MB = "hash_mb";
+    static final String KEY_ARROWS = "arrows";
+    static final String KEY_AUTO = "auto_play";
+    static final String KEY_MIN_MOVE_MS = "min_move_ms";
+    static final String KEY_AUTO_NEW_GAME = "auto_new_game";
+    static final String KEY_NEW_GAME_DELAY = "new_game_delay_ms";
+    static final String KEY_AUTO_PUZZLE = "auto_puzzle";
+    static final String KEY_BACKGROUND = "background_play";
+    static final String KEY_BACKGROUND_SOUND = "background_sound";
+    static final String KEY_THINK_MS = "think_ms";
+    static final String KEY_DEPTH = "depth";
+    static final String KEY_THREADS = "threads";
+    static final String KEY_HASH_MB = "hash_mb";
     private static final String KEY_WINS = "stat_wins";
     private static final String KEY_DRAWS = "stat_draws";
     private static final String KEY_LOSSES = "stat_losses";
@@ -193,6 +195,112 @@ final class Settings {
 
     static int hashMb(Context context) {
         return clamp(prefs(context).getInt(KEY_HASH_MB, 16), HASH_STEP_MB, MAX_HASH_MB);
+    }
+
+    /** Writes a boolean setting coming from the overlay panel. */
+    static void setToggle(Context context, String key, boolean value) {
+        if (!isBooleanKey(key)) {
+            return;
+        }
+        prefs(context).edit().putBoolean(key, value).apply();
+        Debug.log("setelan", key + "=" + value);
+    }
+
+    /** Moves a numeric setting one step and returns the stored value. */
+    static int stepNumber(Context context, String key, int direction) {
+        if (!isNumberKey(key)) {
+            return 0;
+        }
+        SharedPreferences store = prefs(context);
+        int current = clamp(store.getInt(key, numberDefault(key)),
+                numberMin(key), numberMax(key));
+        int next = clamp(current + direction * numberStep(key),
+                numberMin(key), numberMax(key));
+        store.edit().putInt(key, next).apply();
+        Debug.log("setelan", key + "=" + next);
+        return next;
+    }
+
+    private static boolean isBooleanKey(String key) {
+        return KEY_ARROWS.equals(key) || KEY_AUTO.equals(key) || KEY_AUTO_NEW_GAME.equals(key)
+                || KEY_AUTO_PUZZLE.equals(key) || KEY_BACKGROUND.equals(key)
+                || KEY_BACKGROUND_SOUND.equals(key);
+    }
+
+    private static boolean isNumberKey(String key) {
+        return KEY_MIN_MOVE_MS.equals(key) || KEY_NEW_GAME_DELAY.equals(key)
+                || KEY_THINK_MS.equals(key) || KEY_DEPTH.equals(key)
+                || KEY_THREADS.equals(key) || KEY_HASH_MB.equals(key);
+    }
+
+    private static int numberDefault(String key) {
+        if (KEY_MIN_MOVE_MS.equals(key)) {
+            return DEFAULT_MIN_MOVE_MS;
+        }
+        if (KEY_NEW_GAME_DELAY.equals(key)) {
+            return DEFAULT_NEW_GAME_DELAY_MS;
+        }
+        if (KEY_THINK_MS.equals(key)) {
+            return DEFAULT_THINK_MS;
+        }
+        if (KEY_THREADS.equals(key)) {
+            return 1;
+        }
+        if (KEY_HASH_MB.equals(key)) {
+            return 16;
+        }
+        return 0;
+    }
+
+    private static int numberMin(String key) {
+        if (KEY_THINK_MS.equals(key)) {
+            return MIN_THINK_MS;
+        }
+        if (KEY_THREADS.equals(key)) {
+            return 1;
+        }
+        if (KEY_HASH_MB.equals(key)) {
+            return HASH_STEP_MB;
+        }
+        return 0;
+    }
+
+    private static int numberMax(String key) {
+        if (KEY_MIN_MOVE_MS.equals(key)) {
+            return MAX_MIN_MOVE_MS;
+        }
+        if (KEY_NEW_GAME_DELAY.equals(key)) {
+            return MAX_NEW_GAME_DELAY_MS;
+        }
+        if (KEY_THINK_MS.equals(key)) {
+            return MAX_THINK_MS;
+        }
+        if (KEY_DEPTH.equals(key)) {
+            return MAX_DEPTH;
+        }
+        if (KEY_THREADS.equals(key)) {
+            return MAX_THREADS;
+        }
+        if (KEY_HASH_MB.equals(key)) {
+            return MAX_HASH_MB;
+        }
+        return 100;
+    }
+
+    private static int numberStep(String key) {
+        if (KEY_MIN_MOVE_MS.equals(key)) {
+            return MIN_MOVE_STEP_MS;
+        }
+        if (KEY_NEW_GAME_DELAY.equals(key)) {
+            return NEW_GAME_DELAY_STEP_MS;
+        }
+        if (KEY_THINK_MS.equals(key)) {
+            return 100;
+        }
+        if (KEY_HASH_MB.equals(key)) {
+            return HASH_STEP_MB;
+        }
+        return 1;
     }
 
     private static int clamp(int value, int min, int max) {

@@ -317,6 +317,14 @@ final class BestMoveArrows {
         return turnInfo();
     }
 
+    static String fenText() {
+        return currentFen == null || currentFen.isEmpty() ? "-" : currentFen;
+    }
+
+    static String sideText() {
+        return playerSide;
+    }
+
     static void setCurrentActivity(Activity activity) {
         if (activity == null) {
             return;

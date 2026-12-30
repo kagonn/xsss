@@ -58,10 +58,37 @@ public final class OverlayService extends Service {
     private final OverlayPanel.Host host = new OverlayPanel.Host() {
         @Override
         public void requestState() {
-            Intent command = new Intent(ACTION_COMMAND);
-            command.setPackage(HOST_PACKAGE);
-            command.putExtra("token", TOKEN);
-            sendBroadcast(command);
+            sendBroadcast(command());
+        }
+
+        @Override
+        public void requestLog() {
+            Intent intent = command();
+            intent.putExtra("want_log", true);
+            sendBroadcast(intent);
+        }
+
+        @Override
+        public void setToggle(String key, boolean value) {
+            Intent intent = command();
+            intent.putExtra("key", key);
+            intent.putExtra("toggle", value);
+            sendBroadcast(intent);
+        }
+
+        @Override
+        public void step(String key, int direction) {
+            Intent intent = command();
+            intent.putExtra("key", key);
+            intent.putExtra("step", direction);
+            sendBroadcast(intent);
+        }
+
+        @Override
+        public void clearLog() {
+            Intent intent = command();
+            intent.putExtra("key", "log_clear");
+            sendBroadcast(intent);
         }
 
         @Override
@@ -76,6 +103,13 @@ public final class OverlayService extends Service {
             hidePanel();
         }
     };
+
+    private Intent command() {
+        Intent intent = new Intent(ACTION_COMMAND);
+        intent.setPackage(HOST_PACKAGE);
+        intent.putExtra("token", TOKEN);
+        return intent;
+    }
 
     private final BroadcastReceiver pingReceiver = new BroadcastReceiver() {
         @Override
@@ -247,7 +281,7 @@ public final class OverlayService extends Service {
         }
         stateSeen = false;
         panel.showHint("Menyambung ke CheckMate...");
-        panelParams = new WindowManager.LayoutParams(dp(300),
+        panelParams = new WindowManager.LayoutParams(dp(288),
                 WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         panelParams.gravity = Gravity.TOP | Gravity.START;

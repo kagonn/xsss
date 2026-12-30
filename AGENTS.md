@@ -64,24 +64,25 @@ deliverables:
 - `Settings.showDialog` is guarded by a `dialogOpen` flag: repeated taps on the
   floating icon used to stack one dialog per tap. The overlay icon also ignores
   taps within 700 ms.
-- The floating icon opens `OverlayPanel`, a read-only info panel over any app:
-  live score (green/red), last game result, best move and side to move. Sliders
-  in an overlay window were unusable, so settings stay in the in-app dialog.
-  `SettingsBridge` answers `dev.kagonn.copyfen.CMD` with a
-  `dev.kagonn.copyfen.STATE` snapshot every 500 ms while the panel is open, which
-  also carries the win/draw/loss totals (`stat_wins`, `stat_draws`,
-  `stat_losses` prefs, bumped once per finished game by
-  `BestMoveArrows.countResult`); both
-  sides share the `copyfen-<version>` token. "Setelan" opens the host dialog.
+- The gear opens `OverlayPanel`, the single control surface, drawn above every app
+  with four tabs: Status (score, best move, side, result, FEN with Salin FEN),
+  Auto (six toggles, two steppers), Engine (depth, threads, hash, think time) and
+  Log (150 lines, Salin log, Bersihkan). Settings are edited here, not in the app.
+- The panel never owns state. It broadcasts `dev.kagonn.copyfen.CMD` with
+  `key` plus either `toggle` or `step`, and `SettingsBridge` applies it through
+  `Settings.setToggle`/`stepNumber` (both reject keys outside a whitelist) and
+  answers `dev.kagonn.copyfen.STATE`. The 500 ms poll sends the plain command, the
+  log is only shipped when `want_log` is set, so the frequent poll stays small.
+  State extras use the prefs key names verbatim, which keeps one vocabulary on
+  both sides.
 - The settings dialog refreshes its diagnostics and the Stockfish status every
   500 ms while it is open, so FEN, arrow, engine state, last action and the
   heartbeat counter are live.
-- Settings overlay: a small sliders icon is a real floating view added to the
-  decor view of every app window (activity, dialogs, result panels), found via
-  WindowManagerGlobal.mViews and synced every second, so it stays tappable even
-  when the game over panel is open. It can be dragged anywhere and the position
-  is shared by all copies. A tap opens the settings dialog, a drag moves it and saves
-  the position as a fraction of the window in prefs (`overlay_x`, `overlay_y`).
+- There is exactly one icon: the gear drawn by `OverlayService`. Nothing is added
+  to the app's own windows any more; `ensureOverlay` only removes leftovers. The
+  in-app sliders icon caused every duplicate, missing and unclickable report, so
+  the attach code, its touch handler and `liftIcons` are gone. Long pressing the
+  FEN chip still opens `Settings.showDialog` as a second way in.
 - Reflecting on the big activity classes (GameOnlineActivity and friends) throws
   NoClassDefFoundError: resolving every declared member fails there. Never call
   methods on those activities; read state through the `pz1` controller, which is
