@@ -168,6 +168,12 @@ Verify the result on x86 with `qemu-aarch64-static` / `qemu-arm-static`:
 `(printf 'position startpos moves e2e4\ngo depth 8\n'; sleep 15; printf 'quit\n') | qemu-aarch64-static libstockfish.so`
 must print a sensible `bestmove` (send `quit` only after the search finishes).
 
+## Hard rule: 64-bit only
+
+Never ship or build `armeabi-v7a`. The APK carries `lib/arm64-v8a/libstockfish.so`
+only; `build.sh` copies that one ABI and `StockfishEngine.extractFromApk` skips every
+other ABI. Do not add the 32-bit binary back.
+
 ## Environment notes
 
 The sandbox is reset between sessions (this includes `/opt/android-build-tools`):

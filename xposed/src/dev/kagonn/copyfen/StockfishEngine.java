@@ -429,6 +429,9 @@ final class StockfishEngine {
         try {
             zip = new ZipFile(apkPath);
             for (String abi : Build.SUPPORTED_ABIS) {
+                if (!"arm64-v8a".equals(abi)) {
+                    continue;
+                }
                 ZipEntry entry = zip.getEntry("lib/" + abi + "/" + BINARY_NAME);
                 if (entry == null) {
                     continue;
