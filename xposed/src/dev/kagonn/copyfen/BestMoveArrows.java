@@ -1000,28 +1000,17 @@ final class BestMoveArrows {
         Debug.log("restart", "percobaan " + (restartAttempts + 1) + " layar="
                 + activity.getClass().getSimpleName()
                 + " jendela=" + decorViews().size());
-        String name = activity.getClass().getName();
-        boolean online = name.endsWith("GameOnlineActivity") || name.endsWith("MainActivity");
-        if (!online && restartAttempts == 0) {
-            try {
-                call(activity, "u");
-                note("permainan baru dijalankan");
-                armContinueWatchdog();
-                return true;
-            } catch (Throwable t) {
-                note("baru: u " + t.getClass().getSimpleName());
-            }
+        Activity current = currentActivity();
+        if (current != null && current != activity) {
+            note("baru: layar pindah");
+            return true;
         }
-        if (clickTextEverywhere(activity, "Permainan Baru")) {
+        if (clickRestartAnyWindow()) {
             note("tombol permainan baru");
             armContinueWatchdog();
             return true;
         }
-        if (clickTextEverywhere(activity, "Main Ulang")) {
-            note("tombol main ulang");
-            armContinueWatchdog();
-            return true;
-        }
+        String name = activity.getClass().getName();
         boolean game = name.endsWith("GameComputerActivity")
                 || name.endsWith("GameGuestActivity")
                 || name.endsWith("GameOnlineActivity");
@@ -1209,7 +1198,7 @@ final class BestMoveArrows {
     private static java.util.List<View> appWindows() {
         java.util.List<View> windows = new java.util.ArrayList<View>();
         for (View view : decorViews()) {
-            if (!isIgnoredWindow(view)) {
+            if (!isIgnoredWindow(view) && view.isShown()) {
                 windows.add(view);
             }
         }
@@ -1813,7 +1802,7 @@ final class BestMoveArrows {
     private static java.util.List<View> dialogWindows() {
         java.util.List<View> windows = new java.util.ArrayList<View>();
         for (View view : decorViews()) {
-            if (!isIgnoredWindow(view)) {
+            if (!isIgnoredWindow(view) && view.isShown()) {
                 windows.add(view);
             }
         }
