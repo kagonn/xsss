@@ -69,15 +69,6 @@ public final class OverlayService extends Service {
             Intent broadcast = new Intent(ACTION_SETTINGS);
             broadcast.setPackage(HOST_PACKAGE);
             sendBroadcast(broadcast);
-            Intent launch = getPackageManager().getLaunchIntentForPackage(HOST_PACKAGE);
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                try {
-                    startActivity(launch);
-                } catch (Throwable ignored) {
-                }
-            }
         }
 
         @Override

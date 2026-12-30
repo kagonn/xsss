@@ -162,6 +162,7 @@ final class BestMoveArrows {
                 + ", " + Settings.threads(context) + " thread, "
                 + Settings.hashMb(context) + " MB"
                 + "\nAuto: " + (Settings.autoPlay(context) ? "aktif" : "nonaktif")
+                + "\nIkon: " + (systemOverlayActive() ? "gear sistem" : "dalam aplikasi")
                 + "\nSisi: " + playerSide
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName
@@ -443,6 +444,10 @@ final class BestMoveArrows {
             }
         }
         if (decor == null) {
+            return;
+        }
+        if (systemOverlayActive()) {
+            removeIcon(decor);
             return;
         }
         attachIcon(activity, decor, board);
