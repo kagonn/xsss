@@ -167,6 +167,13 @@ Verify the result on x86 with `qemu-aarch64-static`:
 `(printf 'position startpos moves e2e4\ngo depth 8\n'; sleep 15; printf 'quit\n') | qemu-aarch64-static libstockfish.so`
 must print a sensible `bestmove` (send `quit` only after the search finishes).
 
+## Download links
+
+`github.com/.../raw/main/...` goes through a CDN and can serve the previous APK for a
+few minutes after a push, which once produced a 32-bit build from a link that pointed
+at the 64-bit one. Quote the version, the byte size and the SHA-256 with every link,
+and prefer a commit-pinned URL (`raw/<commit>/...`) when it matters.
+
 ## Hard rule: 64-bit only
 
 Never ship or build `armeabi-v7a`. The APK carries `lib/arm64-v8a/libstockfish.so`
