@@ -163,6 +163,7 @@ final class BestMoveArrows {
                 + Settings.hashMb(context) + " MB"
                 + "\nAuto: " + (Settings.autoPlay(context) ? "aktif" : "nonaktif")
                 + "\nIkon: gear overlay"
+                + "\nLib APK: " + StockfishEngine.apkAbis(context)
                 + "\nSisi: " + playerSide
                 + "\nGiliran: " + turnInfo()
                 + "\nPeta papan: " + cellMapName

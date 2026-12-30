@@ -359,6 +359,44 @@ final class StockfishEngine {
         lines.clear();
     }
 
+    private static volatile String apkAbis;
+
+    /** ABIs that the installed module APK really carries, read from its own zip. */
+    static String apkAbis(Context context) {
+        if (apkAbis != null) {
+            return apkAbis;
+        }
+        String result = "?";
+        try {
+            android.content.pm.ApplicationInfo info = context.getPackageManager()
+                    .getApplicationInfo(MODULE_PKG, 0);
+            java.util.TreeSet<String> abis = new java.util.TreeSet<String>();
+            ZipFile zip = new ZipFile(info.sourceDir);
+            java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                if (name.startsWith("lib/") && name.endsWith("/" + BINARY_NAME)) {
+                    String[] parts = name.split("/");
+                    if (parts.length == 3) {
+                        abis.add(parts[1]);
+                    }
+                }
+            }
+            zip.close();
+            StringBuilder out = new StringBuilder();
+            for (String abi : abis) {
+                if (out.length() > 0) {
+                    out.append(", ");
+                }
+                out.append(abi);
+            }
+            result = out.length() == 0 ? "tidak ada" : out.toString();
+        } catch (Throwable ignored) {
+        }
+        apkAbis = result;
+        return result;
+    }
+
     private File findBinary() {
         File manual = findManualEngine();
         if (manual != null) {
