@@ -119,12 +119,18 @@ final class BestMoveArrows {
     private static volatile String cellMapKey;
     private static volatile String cellMapName = "-";
     private static volatile ClassLoader appLoader;
-    private static volatile WeakReference<Object> guestVm;
-    private static volatile WeakReference<Object> activityVm;
+    private static final String PLAYER_CLASS = "com.splendapps.checkmate.firebase.model.Player";
+    private static final String[] PLAYER_HOLDERS = {"yy1", "gy1", "u12"};
+    private static final int RECENT_PLAYERS = 8;
+
+    private static final java.util.List<WeakReference<Object>> playerHolders =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<WeakReference<Object>>());
+    private static final java.util.List<Object> recentPlayers =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<Object>());
+
+    private static volatile boolean playerHooksTried;
+    private static volatile boolean noPlayerLogged;
     private static volatile String lastOpponentText = "";
-    private static volatile boolean emptyPlayerLogged;
-    private static volatile boolean playerErrorLogged;
-    private static volatile boolean onlineHookTried;
     private static volatile String selfUid;
     private static WeakReference<View> boardRef = new WeakReference<View>(null);
     private static WeakReference<Activity> activityRef = new WeakReference<Activity>(null);
@@ -339,12 +345,17 @@ final class BestMoveArrows {
     }
 
     private static String playerLabel() {
-        Object[] pair = playerPair();
-        if (pair == null) {
-            return "-";
-        }
-        Object opponent = opponentOf(pair[0], pair[1]);
+        Object opponent = opponentFromHolders();
+        String source = "view model";
         if (opponent == null) {
+            opponent = opponentFromRecent();
+            source = "pemain terakhir";
+        }
+        if (opponent == null) {
+            if (!noPlayerLogged) {
+                noPlayerLogged = true;
+                Debug.log("lawan", "belum ada objek pemain tertangkap");
+            }
             return "-";
         }
         String name;
@@ -353,8 +364,8 @@ final class BestMoveArrows {
             name = (String) call(opponent, "getUsername");
             id = (String) field(opponent, "id");
         } catch (Throwable t) {
-            if (!playerErrorLogged) {
-                playerErrorLogged = true;
+            if (!noPlayerLogged) {
+                noPlayerLogged = true;
                 Debug.log("lawan", "baca pemain gagal: " + t);
             }
             return "-";
@@ -364,39 +375,86 @@ final class BestMoveArrows {
                 + (bot ? " (bot)" : " (asli)");
         if (!text.equals(lastOpponentText)) {
             lastOpponentText = text;
-            Debug.log("lawan", text + " di " + shortName(lastActivity));
+            Debug.log("lawan", text + " dari " + source + " di " + shortName(lastActivity));
         }
         return text;
     }
 
-    private static Object[] playerPair() {
-        Object[] pair = playersOf(guestVm, "f", "g");
-        if (pair == null) {
-            pair = playersOf(activityVm, "o", "p");
+    /** Both game screens keep the two players in one view model, whichever class it is. */
+    private static Object opponentFromHolders() {
+        for (int i = 0; i < playerHolders.size(); i++) {
+            Object holder;
+            try {
+                holder = playerHolders.get(i).get();
+            } catch (Throwable t) {
+                continue;
+            }
+            Object[] pair = playersIn(holder);
+            if (pair == null) {
+                continue;
+            }
+            Object opponent = opponentOf(pair[0], pair[1]);
+            if (opponent != null) {
+                return opponent;
+            }
         }
-        if (pair == null && (guestVm != null || activityVm != null)
-                && !emptyPlayerLogged) {
-            emptyPlayerLogged = true;
-            Debug.log("lawan", "view model ada, pemain kosong");
-        }
-        return pair;
+        return null;
     }
 
-    private static Object[] playersOf(WeakReference<Object> reference, String first, String second) {
-        Object viewModel = reference == null ? null : reference.get();
-        if (viewModel == null) {
+    private static Object[] playersIn(Object holder) {
+        if (holder == null) {
             return null;
         }
-        try {
-            Object a = field(viewModel, first);
-            Object b = field(viewModel, second);
-            if (a == null && b == null) {
-                return null;
+        java.util.List<Object> found = new java.util.ArrayList<Object>();
+        Class<?> type = holder.getClass();
+        while (type != null && type != Object.class) {
+            for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+                if (!field.getType().getName().endsWith(".Player")) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(holder);
+                    if (value != null && !containsSame(found, value)) {
+                        found.add(value);
+                    }
+                } catch (Throwable ignored) {
+                }
             }
-            return new Object[]{a, b};
-        } catch (Throwable t) {
+            type = type.getSuperclass();
+        }
+        if (found.size() < 2) {
             return null;
         }
+        return new Object[]{found.get(0), found.get(1)};
+    }
+
+    private static boolean containsSame(java.util.List<Object> list, Object value) {
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i) == value) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Last resort: the newest player object that is not our own account. */
+    private static Object opponentFromRecent() {
+        String uid = selfUid();
+        for (int i = 0; i < recentPlayers.size(); i++) {
+            Object player;
+            try {
+                player = recentPlayers.get(i);
+            } catch (Throwable t) {
+                continue;
+            }
+            String id = idOf(player);
+            if (uid != null && uid.equals(id)) {
+                continue;
+            }
+            return player;
+        }
+        return null;
     }
 
     private static Object opponentOf(Object first, Object second) {
@@ -419,8 +477,7 @@ final class BestMoveArrows {
 
     private static String idOf(Object player) {
         try {
-            String id = (String) field(player, "id");
-            return id;
+            return (String) field(player, "id");
         } catch (Throwable t) {
             return null;
         }
@@ -446,38 +503,45 @@ final class BestMoveArrows {
         return null;
     }
 
-    /**
-     * The online game keeps both players in one view model; capturing it is the
-     * cheapest way in, because the big activity classes cannot be reflected on.
-     */
     static void installPlayerHooks(ClassLoader loader) {
-        if (onlineHookTried || loader == null) {
+        if (playerHooksTried || loader == null) {
             return;
         }
-        onlineHookTried = true;
-        hookPlayers(loader, "yy1", true);
-        hookPlayers(loader, "u12", false);
-    }
-
-    /** yy1 is the fragment view model both game screens share, u12 the online one. */
-    private static void hookPlayers(ClassLoader loader, String className, final boolean guest) {
+        playerHooksTried = true;
+        for (String holder : PLAYER_HOLDERS) {
+            try {
+                Class<?> type = XposedHelpers.findClass(holder, loader);
+                XposedBridge.hookAllConstructors(type, new de.robv.android.xposed.XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        remember(playerHolders, new WeakReference<Object>(param.thisObject), 4);
+                    }
+                });
+                Debug.log("lawan", "hook " + holder + " ok");
+            } catch (Throwable t) {
+                Debug.log("lawan", "hook " + holder + " gagal: " + t);
+            }
+        }
         try {
-            Class<?> type = XposedHelpers.findClass(className, loader);
-            XposedBridge.hookAllConstructors(type, new de.robv.android.xposed.XC_MethodHook() {
+            Class<?> player = XposedHelpers.findClass(PLAYER_CLASS, loader);
+            XposedBridge.hookAllConstructors(player, new de.robv.android.xposed.XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    WeakReference<Object> reference = new WeakReference<Object>(param.thisObject);
-                    if (guest) {
-                        guestVm = reference;
-                    } else {
-                        activityVm = reference;
-                    }
-                    Debug.log("lawan", "vm " + className + " tertangkap");
+                    remember(recentPlayers, param.thisObject, RECENT_PLAYERS);
                 }
             });
-            Debug.log("lawan", "hook " + className + " ok");
+            Debug.log("lawan", "hook Player ok");
         } catch (Throwable t) {
-            Debug.log("lawan", "hook " + className + " gagal: " + t);
+            Debug.log("lawan", "hook Player gagal: " + t);
+        }
+    }
+
+    private static <T> void remember(java.util.List<T> list, T item, int max) {
+        synchronized (list) {
+            list.add(0, item);
+            while (list.size() > max) {
+                list.remove(list.size() - 1);
+            }
         }
     }
 
