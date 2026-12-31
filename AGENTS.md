@@ -75,6 +75,12 @@ deliverables:
   by constructor hooks because the big activity classes cannot be reflected on.
   Our own account id comes from `FirebaseAuth` so the other one is the opponent.
   Computer and guest screens are recognised from `lastActivity`.
+- Force close lives in the Sistem tab. The panel cannot kill the host itself: a
+  different uid forbids it, so it broadcasts `kill_host` and `SettingsBridge` ends
+  the host pid after 250 ms, once the broadcast is delivered. `killBackgroundProcesses`
+  is only the fallback for a host that stopped answering, and it reaches a
+  backgrounded app only. Killing the module app removes the gear and the panel; the
+  hooks injected into CheckMate keep running until CheckMate restarts.
 - The panel never owns state. It broadcasts `dev.kagonn.copyfen.CMD` with
   `key` plus either `toggle` or `step`, and `SettingsBridge` applies it through
   `Settings.setToggle`/`stepNumber` (both reject keys outside a whitelist) and
