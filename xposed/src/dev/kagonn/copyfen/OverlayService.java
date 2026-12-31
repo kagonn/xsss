@@ -92,6 +92,32 @@ public final class OverlayService extends Service {
         }
 
         @Override
+        public void killHost() {
+            Intent intent = command();
+            intent.putExtra("key", "kill_host");
+            sendBroadcast(intent);
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    killInBackground();
+                }
+            }, 700);
+        }
+
+        @Override
+        public void killSelf() {
+            shutdown(200);
+        }
+
+        @Override
+        public void killBoth() {
+            Intent intent = command();
+            intent.putExtra("key", "kill_host");
+            sendBroadcast(intent);
+            shutdown(400);
+        }
+
+        @Override
         public void openHost() {
             Intent broadcast = new Intent(ACTION_SETTINGS);
             broadcast.setPackage(HOST_PACKAGE);
@@ -103,6 +129,40 @@ public final class OverlayService extends Service {
             hidePanel();
         }
     };
+
+    /**
+     * The host kills itself when it still answers the broadcast. This is the fallback
+     * for a host that no longer answers, and it only reaches a backgrounded app.
+     */
+    private void killInBackground() {
+        try {
+            android.app.ActivityManager manager =
+                    (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (manager != null) {
+                manager.killBackgroundProcesses(HOST_PACKAGE);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void shutdown(long delayMs) {
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    hidePanel();
+                    if (windowManager != null && icon != null) {
+                        windowManager.removeView(icon);
+                        icon = null;
+                    }
+                } catch (Throwable ignored) {
+                }
+                stopForeground(true);
+                stopSelf();
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }
+        }, delayMs);
+    }
 
     private Intent command() {
         Intent intent = new Intent(ACTION_COMMAND);

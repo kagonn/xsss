@@ -40,12 +40,18 @@ final class OverlayPanel {
 
         void clearLog();
 
+        void killHost();
+
+        void killSelf();
+
+        void killBoth();
+
         void openHost();
 
         void closePanel();
     }
 
-    private static final String[] TABS = {"Status", "Auto", "Engine", "Log"};
+    private static final String[] TABS = {"Status", "Auto", "Engine", "Log", "Sistem"};
 
     private static final int BG = 0xF21B1D20;
     private static final int BORDER = 0xFF2E3338;
@@ -76,6 +82,9 @@ final class OverlayPanel {
 
     private final List<ToggleRow> toggles = new ArrayList<ToggleRow>();
     private final List<NumberRow> numbers = new ArrayList<NumberRow>();
+
+    private final android.os.Handler handler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
 
     private int currentTab;
     private long lastLogRequest;
@@ -143,10 +152,12 @@ final class OverlayPanel {
         View autoPage = buildAutoPage();
         View enginePage = buildEnginePage();
         View logPage = buildLogPage();
+        View systemPage = buildSystemPage();
         addPage(statusPage);
         addPage(autoPage);
         addPage(enginePage);
         addPage(logPage);
+        addPage(systemPage);
 
         hint = new TextView(context);
         hint.setText("Menyambung ke CheckMate...");
@@ -183,7 +194,7 @@ final class OverlayPanel {
         final int index = pagesList.size() - 1;
         TextView tab = new TextView(context);
         tab.setText(TABS[index]);
-        tab.setTextSize(11);
+        tab.setTextSize(10);
         tab.setGravity(Gravity.CENTER);
         tab.setPadding(0, dp(6), 0, dp(6));
         tab.setOnClickListener(new View.OnClickListener() {
@@ -291,6 +302,91 @@ final class OverlayPanel {
         page.addView(stepper("Hash", "hash_mb"));
         page.addView(stepper("Waktu pikir", "think_ms"));
         return page;
+    }
+
+    private View buildSystemPage() {
+        LinearLayout page = page();
+
+        TextView version = row("version");
+        version.setText("Versi " + versionText());
+        page.addView(version);
+
+        TextView abi = row("abi");
+        abi.setText("Lib APK: " + StockfishEngine.apkAbis(context));
+        page.addView(abi);
+
+        TextView note = row("note");
+        note.setText("Tutup paksa menghentikan aplikasi seketika, tanpa menyimpan apa pun.");
+        note.setTextSize(9);
+        page.addView(note);
+
+        page.addView(killButton("Tutup CheckMate", new Runnable() {
+            @Override
+            public void run() {
+                host.killHost();
+            }
+        }));
+        page.addView(killButton("Tutup Copy FEN", new Runnable() {
+            @Override
+            public void run() {
+                host.killSelf();
+            }
+        }));
+        page.addView(killButton("Tutup keduanya", new Runnable() {
+            @Override
+            public void run() {
+                host.killBoth();
+            }
+        }));
+
+        return page;
+    }
+
+    /** Two taps: the first arms the button for three seconds, the second fires. */
+    private View killButton(String label, final Runnable action) {
+        final TextView view = button(label, null);
+        view.setTextColor(0xFFFF8A80);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(6);
+        view.setLayoutParams(params);
+        view.setOnClickListener(new View.OnClickListener() {
+            private long armedAt;
+            private final Runnable disarm = new Runnable() {
+                @Override
+                public void run() {
+                    armedAt = 0;
+                    view.setText(label);
+                }
+            };
+
+            @Override
+            public void onClick(View clicked) {
+                long now = SystemClock.uptimeMillis();
+                if (armedAt == 0 || now - armedAt > 3000) {
+                    armedAt = now;
+                    view.setText("Tekan lagi: " + label);
+                    handler.removeCallbacks(disarm);
+                    handler.postDelayed(disarm, 3000);
+                    return;
+                }
+                handler.removeCallbacks(disarm);
+                armedAt = 0;
+                view.setText(label);
+                action.run();
+            }
+        });
+        return view;
+    }
+
+    private String versionText() {
+        String text = Settings.VERSION;
+        try {
+            text += " (" + context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionCode + ")";
+        } catch (Throwable ignored) {
+        }
+        return text;
     }
 
     private View buildLogPage() {

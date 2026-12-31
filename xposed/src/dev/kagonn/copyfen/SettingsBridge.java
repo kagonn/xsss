@@ -21,6 +21,7 @@ final class SettingsBridge {
     private static final String MODULE_PACKAGE = "dev.kagonn.copyfen";
     private static final String TOKEN = "copyfen-3.14";
     private static final String KEY_LOG_CLEAR = "log_clear";
+    private static final String KEY_KILL_HOST = "kill_host";
     private static final int LOG_LINES = 150;
 
     private static volatile boolean registered;
@@ -49,6 +50,16 @@ final class SettingsBridge {
                                 Settings.setToggle(app, key, intent.getBooleanExtra("toggle", false));
                             } else if (intent.hasExtra("step")) {
                                 Settings.stepNumber(app, key, intent.getIntExtra("step", 1));
+                            } else if (KEY_KILL_HOST.equals(key)) {
+                                new android.os.Handler(android.os.Looper.getMainLooper())
+                                        .postDelayed(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                android.os.Process.killProcess(
+                                                        android.os.Process.myPid());
+                                            }
+                                        }, 250);
+                                return;
                             } else if (KEY_LOG_CLEAR.equals(key)) {
                                 Debug.clear();
                                 wantLog = true;
