@@ -119,8 +119,9 @@ final class BestMoveArrows {
     private static volatile String cellMapKey;
     private static volatile String cellMapName = "-";
     private static volatile ClassLoader appLoader;
-    private static volatile WeakReference<Object> onlineVm;
-    private static volatile String onlineFields = "f,g";
+    private static volatile WeakReference<Object> guestVm;
+    private static volatile WeakReference<Object> activityVm;
+    private static volatile String lastOpponentText = "";
     private static volatile boolean onlineHookTried;
     private static volatile String selfUid;
     private static WeakReference<View> boardRef = new WeakReference<View>(null);
@@ -332,31 +333,58 @@ final class BestMoveArrows {
         if (screen.contains("GameComputer")) {
             return "Komputer (bot)";
         }
-        if (screen.contains("GameGuest")) {
-            return "2 pemain, 1 perangkat";
-        }
-        if (!screen.contains("GameOnline")) {
+        return playerLabel();
+    }
+
+    private static String playerLabel() {
+        Object[] pair = playerPair();
+        if (pair == null) {
             return "-";
         }
-        Object viewModel = onlineVm == null ? null : onlineVm.get();
+        Object opponent = opponentOf(pair[0], pair[1]);
+        if (opponent == null) {
+            return "-";
+        }
+        String name;
+        String id;
+        try {
+            name = (String) call(opponent, "getUsername");
+            id = (String) field(opponent, "id");
+        } catch (Throwable t) {
+            return "-";
+        }
+        boolean bot = id == null || id.isEmpty();
+        String text = (name == null || name.isEmpty() ? "Tanpa nama" : name)
+                + (bot ? " (bot)" : " (asli)");
+        if (!text.equals(lastOpponentText)) {
+            lastOpponentText = text;
+            Debug.log("lawan", text + " di " + shortName(lastActivity));
+        }
+        return text;
+    }
+
+    private static Object[] playerPair() {
+        Object[] pair = playersOf(guestVm, "f", "g");
+        if (pair == null) {
+            pair = playersOf(activityVm, "o", "p");
+        }
+        return pair;
+    }
+
+    private static Object[] playersOf(WeakReference<Object> reference, String first, String second) {
+        Object viewModel = reference == null ? null : reference.get();
         if (viewModel == null) {
-            return "Online";
+            return null;
         }
         try {
-            String[] names = onlineFields.split(",");
-            Object first = field(viewModel, names[0]);
-            Object second = field(viewModel, names[1]);
-            Object opponent = opponentOf(first, second);
-            if (opponent == null) {
-                return "Online";
+            Object a = field(viewModel, first);
+            Object b = field(viewModel, second);
+            if (a == null && b == null) {
+                return null;
             }
-            String name = (String) call(opponent, "getUsername");
-            String id = (String) field(opponent, "id");
-            String label = name == null || name.isEmpty() ? "Tanpa nama" : name;
-            boolean bot = id == null || id.isEmpty();
-            return label + (bot ? " (bot)" : " (asli)");
+            return new Object[]{a, b};
         } catch (Throwable t) {
-            return "Online";
+            return null;
         }
     }
 
@@ -416,21 +444,28 @@ final class BestMoveArrows {
             return;
         }
         onlineHookTried = true;
-        String[][] viewModels = {{"u12", "o,p"}, {"yy1", "f,g"}};
-        for (final String[] viewModel : viewModels) {
-            try {
-                Class<?> type = XposedHelpers.findClass(viewModel[0], loader);
-                XposedBridge.hookAllConstructors(type, new de.robv.android.xposed.XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
-                        onlineVm = new WeakReference<Object>(param.thisObject);
-                        onlineFields = viewModel[1];
+        hookPlayers(loader, "yy1", true);
+        hookPlayers(loader, "u12", false);
+    }
+
+    /** yy1 is the fragment view model both game screens share, u12 the online one. */
+    private static void hookPlayers(ClassLoader loader, String className, final boolean guest) {
+        try {
+            Class<?> type = XposedHelpers.findClass(className, loader);
+            XposedBridge.hookAllConstructors(type, new de.robv.android.xposed.XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    WeakReference<Object> reference = new WeakReference<Object>(param.thisObject);
+                    if (guest) {
+                        guestVm = reference;
+                    } else {
+                        activityVm = reference;
                     }
-                });
-                Debug.log("lawan", "hook " + viewModel[0] + " ok");
-            } catch (Throwable t) {
-                Debug.log("lawan", "hook " + viewModel[0] + " gagal: " + t);
-            }
+                }
+            });
+            Debug.log("lawan", "hook " + className + " ok");
+        } catch (Throwable t) {
+            Debug.log("lawan", "hook " + className + " gagal: " + t);
         }
     }
 
