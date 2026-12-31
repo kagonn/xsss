@@ -119,6 +119,10 @@ final class BestMoveArrows {
     private static volatile String cellMapKey;
     private static volatile String cellMapName = "-";
     private static volatile ClassLoader appLoader;
+    private static volatile WeakReference<Object> onlineVm;
+    private static volatile String onlineFields = "f,g";
+    private static volatile boolean onlineHookTried;
+    private static volatile String selfUid;
     private static WeakReference<View> boardRef = new WeakReference<View>(null);
     private static WeakReference<Activity> activityRef = new WeakReference<Activity>(null);
     private static volatile String runningKey;
@@ -249,6 +253,7 @@ final class BestMoveArrows {
         activityRef = new WeakReference<Activity>(activity);
         appContext = activity.getApplicationContext();
         appLoader = board.getClass().getClassLoader();
+        ensureOnlineHook(appLoader);
         startHeartbeat();
 
         long now = SystemClock.uptimeMillis();
@@ -315,6 +320,135 @@ final class BestMoveArrows {
 
     static String turnText() {
         return turnInfo();
+    }
+
+    /**
+     * Who the player is facing. The app answers this itself: Player.isBot() is true
+     * when the account id is empty, which is how its own menus decide whether to
+     * offer a profile link.
+     */
+    static String opponentText() {
+        String screen = lastActivity == null ? "" : lastActivity;
+        if (screen.contains("GameComputer")) {
+            return "Komputer (bot)";
+        }
+        if (screen.contains("GameGuest")) {
+            return "2 pemain, 1 perangkat";
+        }
+        if (!screen.contains("GameOnline")) {
+            return "-";
+        }
+        Object viewModel = onlineVm == null ? null : onlineVm.get();
+        if (viewModel == null) {
+            return "Online";
+        }
+        try {
+            String[] names = onlineFields.split(",");
+            Object first = field(viewModel, names[0]);
+            Object second = field(viewModel, names[1]);
+            Object opponent = opponentOf(first, second);
+            if (opponent == null) {
+                return "Online";
+            }
+            String name = (String) call(opponent, "getUsername");
+            String id = (String) field(opponent, "id");
+            String label = name == null || name.isEmpty() ? "Tanpa nama" : name;
+            boolean bot = id == null || id.isEmpty();
+            return label + (bot ? " (bot)" : " (asli)");
+        } catch (Throwable t) {
+            return "Online";
+        }
+    }
+
+    private static Object opponentOf(Object first, Object second) {
+        String uid = selfUid();
+        String firstId = idOf(first);
+        String secondId = idOf(second);
+        if (uid != null) {
+            if (uid.equals(firstId)) {
+                return second;
+            }
+            if (uid.equals(secondId)) {
+                return first;
+            }
+        }
+        if (second != null) {
+            return second;
+        }
+        return first;
+    }
+
+    private static String idOf(Object player) {
+        try {
+            String id = (String) field(player, "id");
+            return id;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static String selfUid() {
+        String cached = selfUid;
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            Class<?> auth = Class.forName("com.google.firebase.auth.FirebaseAuth",
+                    false, appLoader);
+            Object instance = auth.getMethod("getInstance").invoke(null);
+            Object user = call(instance, "getCurrentUser");
+            Object uid = call(user, "getUid");
+            if (uid instanceof String && !((String) uid).isEmpty()) {
+                selfUid = (String) uid;
+                return selfUid;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /**
+     * The online game keeps both players in one view model; capturing it is the
+     * cheapest way in, because the big activity classes cannot be reflected on.
+     */
+    private static void ensureOnlineHook(ClassLoader loader) {
+        if (onlineHookTried || loader == null) {
+            return;
+        }
+        onlineHookTried = true;
+        String[][] viewModels = {{"u12", "o,p"}, {"yy1", "f,g"}};
+        for (final String[] viewModel : viewModels) {
+            try {
+                Class<?> type = XposedHelpers.findClass(viewModel[0], loader);
+                XposedBridge.hookAllConstructors(type, new de.robv.android.xposed.XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        onlineVm = new WeakReference<Object>(param.thisObject);
+                        onlineFields = viewModel[1];
+                    }
+                });
+                Debug.log("lawan", "hook " + viewModel[0] + " ok");
+            } catch (Throwable t) {
+                Debug.log("lawan", "hook " + viewModel[0] + " gagal: " + t);
+            }
+        }
+    }
+
+    private static Object field(Object target, String name) throws Exception {
+        if (target == null) {
+            return null;
+        }
+        Class<?> type = target.getClass();
+        while (type != null && type != Object.class) {
+            try {
+                java.lang.reflect.Field field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                return field.get(target);
+            } catch (NoSuchFieldException missing) {
+                type = type.getSuperclass();
+            }
+        }
+        return null;
     }
 
     static String fenText() {

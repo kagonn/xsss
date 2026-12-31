@@ -67,6 +67,7 @@ final class OverlayPanel {
     private final TextView score;
     private final TextView move;
     private final TextView side;
+    private final TextView opponent;
     private final TextView result;
     private final TextView stats;
     private final TextView fen;
@@ -157,6 +158,7 @@ final class OverlayPanel {
         score = (TextView) statusPage.findViewWithTag("score");
         move = (TextView) statusPage.findViewWithTag("move");
         side = (TextView) statusPage.findViewWithTag("side");
+        opponent = (TextView) statusPage.findViewWithTag("opponent");
         result = (TextView) statusPage.findViewWithTag("result");
         stats = (TextView) statusPage.findViewWithTag("stats");
         fen = (TextView) statusPage.findViewWithTag("fen");
@@ -227,6 +229,7 @@ final class OverlayPanel {
 
         page.addView(row("move"));
         page.addView(row("side"));
+        page.addView(row("opponent"));
         page.addView(row("result"));
         page.addView(row("stats"));
 
@@ -467,6 +470,7 @@ final class OverlayPanel {
         move.setText("Langkah: " + value(state, "arrow", "-")
                 + "  \u00b7  giliran " + value(state, "turn", "-"));
         side.setText("Sisi: " + value(state, "side", "?"));
+        opponent.setText("Lawan: " + value(state, "opponent", "-"));
         stats.setText("Menang " + state.getIntExtra("wins", 0)
                 + "  \u00b7  Seri " + state.getIntExtra("draws", 0)
                 + "  \u00b7  Kalah " + state.getIntExtra("losses", 0));
