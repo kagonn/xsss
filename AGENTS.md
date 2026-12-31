@@ -68,6 +68,13 @@ deliverables:
   with four tabs: Status (score, best move, side, result, FEN with Salin FEN),
   Auto (six toggles, two steppers), Engine (depth, threads, hash, think time) and
   Log (150 lines, Salin log, Bersihkan). Settings are edited here, not in the app.
+- Opponent type comes from the app, not from guessing: `Player.isBot()` is
+  `id.isEmpty()`, and `GameOnlineActivity` itself calls it before offering a
+  profile link, so online games can pair a bot too. Players live in `u12` (`o`,
+  `p`) for online and `yy1` (`f`, `g`) for the guest fragment; both are captured
+  by constructor hooks because the big activity classes cannot be reflected on.
+  Our own account id comes from `FirebaseAuth` so the other one is the opponent.
+  Computer and guest screens are recognised from `lastActivity`.
 - The panel never owns state. It broadcasts `dev.kagonn.copyfen.CMD` with
   `key` plus either `toggle` or `step`, and `SettingsBridge` applies it through
   `Settings.setToggle`/`stepNumber` (both reject keys outside a whitelist) and
