@@ -59,6 +59,12 @@ public final class CopyFenModule implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             XposedBridge.log("CopyFen: move list hook not installed: " + t);
         }
+        try {
+            BestMoveArrows.installPlayerHooks(lp.classLoader);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+
         boolean boardHook = false;
         try {
             XposedHelpers.findAndHookMethod(

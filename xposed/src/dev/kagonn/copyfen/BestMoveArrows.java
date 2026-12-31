@@ -122,6 +122,8 @@ final class BestMoveArrows {
     private static volatile WeakReference<Object> guestVm;
     private static volatile WeakReference<Object> activityVm;
     private static volatile String lastOpponentText = "";
+    private static volatile boolean emptyPlayerLogged;
+    private static volatile boolean playerErrorLogged;
     private static volatile boolean onlineHookTried;
     private static volatile String selfUid;
     private static WeakReference<View> boardRef = new WeakReference<View>(null);
@@ -254,7 +256,7 @@ final class BestMoveArrows {
         activityRef = new WeakReference<Activity>(activity);
         appContext = activity.getApplicationContext();
         appLoader = board.getClass().getClassLoader();
-        ensureOnlineHook(appLoader);
+        installPlayerHooks(appLoader);
         startHeartbeat();
 
         long now = SystemClock.uptimeMillis();
@@ -351,6 +353,10 @@ final class BestMoveArrows {
             name = (String) call(opponent, "getUsername");
             id = (String) field(opponent, "id");
         } catch (Throwable t) {
+            if (!playerErrorLogged) {
+                playerErrorLogged = true;
+                Debug.log("lawan", "baca pemain gagal: " + t);
+            }
             return "-";
         }
         boolean bot = id == null || id.isEmpty();
@@ -367,6 +373,11 @@ final class BestMoveArrows {
         Object[] pair = playersOf(guestVm, "f", "g");
         if (pair == null) {
             pair = playersOf(activityVm, "o", "p");
+        }
+        if (pair == null && (guestVm != null || activityVm != null)
+                && !emptyPlayerLogged) {
+            emptyPlayerLogged = true;
+            Debug.log("lawan", "view model ada, pemain kosong");
         }
         return pair;
     }
@@ -439,7 +450,7 @@ final class BestMoveArrows {
      * The online game keeps both players in one view model; capturing it is the
      * cheapest way in, because the big activity classes cannot be reflected on.
      */
-    private static void ensureOnlineHook(ClassLoader loader) {
+    static void installPlayerHooks(ClassLoader loader) {
         if (onlineHookTried || loader == null) {
             return;
         }
@@ -461,6 +472,7 @@ final class BestMoveArrows {
                     } else {
                         activityVm = reference;
                     }
+                    Debug.log("lawan", "vm " + className + " tertangkap");
                 }
             });
             Debug.log("lawan", "hook " + className + " ok");
