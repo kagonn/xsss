@@ -74,6 +74,7 @@ final class OverlayPanel {
     private final TextView move;
     private final TextView side;
     private final TextView opponent;
+    private View systemPage;
     private final TextView result;
     private final TextView stats;
     private final TextView fen;
@@ -152,7 +153,7 @@ final class OverlayPanel {
         View autoPage = buildAutoPage();
         View enginePage = buildEnginePage();
         View logPage = buildLogPage();
-        View systemPage = buildSystemPage();
+        systemPage = buildSystemPage();
         addPage(statusPage);
         addPage(autoPage);
         addPage(enginePage);
@@ -315,6 +316,10 @@ final class OverlayPanel {
         abi.setText("Lib APK: " + StockfishEngine.apkAbis(context));
         page.addView(abi);
 
+        TextView players = row("players");
+        players.setText("Pemain: -");
+        page.addView(players);
+
         TextView note = row("note");
         note.setText("Tutup paksa menghentikan aplikasi seketika, tanpa menyimpan apa pun.");
         note.setTextSize(9);
@@ -387,6 +392,13 @@ final class OverlayPanel {
         } catch (Throwable ignored) {
         }
         return text;
+    }
+
+    private void updatePlayers(Intent state) {
+        TextView view = (TextView) systemPage.findViewWithTag("players");
+        if (view != null) {
+            view.setText("Pemain: " + value(state, "players", "-"));
+        }
     }
 
     private View buildLogPage() {
@@ -566,6 +578,7 @@ final class OverlayPanel {
         move.setText("Langkah: " + value(state, "arrow", "-")
                 + "  \u00b7  giliran " + value(state, "turn", "-"));
         side.setText("Sisi: " + value(state, "side", "?"));
+        updatePlayers(state);
         opponent.setText("Lawan: " + value(state, "opponent", "-"));
         stats.setText("Menang " + state.getIntExtra("wins", 0)
                 + "  \u00b7  Seri " + state.getIntExtra("draws", 0)

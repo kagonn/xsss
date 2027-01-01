@@ -25,7 +25,7 @@ import android.widget.Toast;
 /** Module settings, stored in the host app's private preferences. */
 final class Settings {
 
-    static final String VERSION = "3.45";
+    static final String VERSION = "3.46";
 
     private static final String PREFS = "copyfen_settings";
     static final String KEY_ARROWS = "arrows";

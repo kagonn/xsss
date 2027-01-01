@@ -82,6 +82,7 @@ final class BestMoveArrows {
     private static volatile String countedGame;
     private static volatile int gameState;
     private static volatile String finishedKey;
+    private static volatile int lastNotedState = Integer.MIN_VALUE;
     private static volatile long finishedAt;
     private static volatile long countedAt;
     private static volatile String lastResultFen = "-";
@@ -560,6 +561,10 @@ final class BestMoveArrows {
             }
         }
         return null;
+    }
+
+    static String playerCountText() {
+        return recentPlayers.size() + " pemain, " + playerHolders.size() + " penampung";
     }
 
     static String fenText() {
@@ -1169,16 +1174,15 @@ final class BestMoveArrows {
         Boolean userIsWhite = userIsWhite(board);
         if (state == 99) {
             lastResult = "Seri";
-        } else if (state == 1 || state == -1) {
-            boolean whiteWins = state == 1;
+        } else if (state == 1) {
             if (userIsWhite == null) {
-                lastResult = whiteWins ? "Putih menang (skakmat)" : "Hitam menang (skakmat)";
-            } else if (userIsWhite == whiteWins) {
+                lastResult = "Putih menang (skakmat)";
+            } else if (userIsWhite) {
                 lastResult = "Menang (skakmat)";
             } else {
                 lastResult = "Kalah (skakmat)";
             }
-        } else {
+        } else if (state != -1) {
             lastResult = "selesai (" + state + ")";
         }
         countResult(board, state, userIsWhite);
@@ -1207,7 +1211,7 @@ final class BestMoveArrows {
         }
         if (state == 99) {
             Settings.recordDraw(context);
-        } else if ((state == 1 || state == -1) && userIsWhite != null) {
+        } else if (state == 1 && userIsWhite != null) {
             if ((state == 1) == userIsWhite) {
                 Settings.recordWin(context);
             } else {
@@ -1542,7 +1546,10 @@ final class BestMoveArrows {
         }
         finishedKey = currentKey;
         finishedAt = SystemClock.elapsedRealtime();
-        note("status=" + state);
+        if (state != lastNotedState) {
+            lastNotedState = state;
+            note("status=" + state);
+        }
         recordResult(board, state);
         if (Settings.autoNewGame(activity)) {
             scheduleRestart(activity);

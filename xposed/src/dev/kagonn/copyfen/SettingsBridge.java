@@ -108,6 +108,7 @@ final class SettingsBridge {
         state.putExtra("side", BestMoveArrows.sideText());
         state.putExtra("fen", BestMoveArrows.fenText());
         state.putExtra("opponent", BestMoveArrows.opponentText());
+        state.putExtra("players", BestMoveArrows.playerCountText());
         state.putExtra("wins", Settings.wins(context));
         state.putExtra("draws", Settings.draws(context));
         state.putExtra("losses", Settings.losses(context));
